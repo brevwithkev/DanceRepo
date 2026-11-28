@@ -133,7 +133,7 @@ Test gate
 [ ] "Record pose" downloads a JSON file with about 10 s of frames that passes the validator
 [ ] Save 3 recordings into data/recordings/: arms up, squat and a spin
 [ ] Copy 2–3 s trimmed versions of arms-up, squat and spin into src/scoring/__fixtures__/ and commit them (they're you, so no copyright issue)
-[ ] Calibration gives the same latency (+/- 40 ms) across 3 runs
+[ ] Calibration saves a value and gives roughly the same latency across runs (within ~40 ms). It measures the system delay; exact precision isn't needed because scoring has a timing tolerance
 
 If FPS is low, check that chrome://gpu shows hardware acceleration, and make sure the laptop is plugged in.
 
@@ -214,7 +214,8 @@ Phase 3A of PLAN.md. Build frontend/src/scoring/ as pure TypeScript with vitest 
 4. L/R swap: ONLY when the coach frame OR the player frame has facesCamera false, also compare against the coach with left/right swapped and keep the better score. MediaPipe often mixes up left and right when a dancer faces away (including me, e.g. when I'm late on a turn). Never do this when both face the camera, or doing the move with the wrong arm would score as correct.
 5. scoreMove(playerFrames, coachFrames, move, latencyMs):
    - Shift player timestamps by -latencyMs.
-   - Search ONE lag for the whole move over -150..+150 ms in ~33 ms steps. For each lag, interpolate player features at each coach timestamp and average compareFrame. Keep the best lag. (Matching each frame independently would let loose timing and held poses score too well.)
+   - Search ONE lag for the whole move over -300..+300 ms in ~33 ms steps. For each lag, interpolate player features at each coach timestamp and average compareFrame. Keep the best lag. (Matching each frame independently would let loose timing and held poses score too well.)
+   - Timing penalty: latencyMs is the system delay only (camera, processing, screen), so whatever lag is left is MY timing and must be judged. Multiply the pose score by a timing factor from the best lag: 1.0 within +/- timingToleranceMs (config, start 100 ms), falling linearly to timingFloor (config, start 0.3) at +/- 300 ms. Return bestLagMs with the score.
    - Motion term: motion energy = mean change in segment directions per second. factor = min(player, coach) / max(player, coach), applied only when coach energy is above a config threshold (holding still while the coach holds still is fine). final = poseScore x (a + b x factor), with a and b in config.
    - If fewer than half the frames are scorable, return {score: 0, unscorable: true}.
 6. rate(score): cutoffs in config, starting at X < 40, OK 40-55, Good 55-70, Super 70-85, Perfect >= 85.
@@ -223,6 +224,7 @@ Phase 3A of PLAN.md. Build frontend/src/scoring/ as pure TypeScript with vitest 
    - A recording compared to itself scores ~100.
    - Arms-up vs squat scores low.
    - A copy shifted by 300 ms scores high with latencyMs = 300 and noticeably lower with latencyMs = 0 (proves the lag search doesn't hide bad timing).
+   - Timing penalty: copies shifted by 50 ms and 250 ms (latencyMs = 0) both report the right bestLagMs; the 50 ms one keeps full score, the 250 ms one loses most of it.
    - A frozen pose rates X on moving sections.
    - Wrong arm: a front-facing asymmetric clip with the player's left and right swapped scores low.
    - Contract test: load backend/tests/fixtures/contract_map.json (coach raised their LEFT arm, mirrored by Python). A synthetic player raising their RIGHT arm matches it; raising their LEFT arm does not.
@@ -236,6 +238,7 @@ Phase 3B of PLAN.md. Build a /play/:songId page.
 5. Start only from a click or key press (Chrome blocks autoplay with sound otherwise), then a 3-2-1 countdown. Space pauses/resumes; moves that overlap a pause aren't scored. Disable seeking during play.
 6. On song end, show a results screen: total, count of each rating, and the 5 worst moves with timestamps.
 7. Log every move's raw score, best lag and unscorable flag to the console, and keep them in the results object along with each move's cutoff time (the latest player-frame timestamp the live scorer included).
+8. Latency suggestion (never automatic, because my own early/late habits must stay judged): after each song, take the median best lag of moves that scored Good or better (need at least 20). If it's outside the timing tolerance, the results screen shows "Your timing averaged +X ms. If you changed speakers or camera, recalibrate." with a "Use this as my latency" button that adds the median to latency_ms. Put the suggestion rule in src/scoring/latencySuggestion.ts as a pure function with tests.
 Test gate
 [ ] vitest passes, including the self-comparison, time-shift, wrong-arm and contract tests
 [ ] pytest passes, including the Range/206 test
@@ -245,6 +248,8 @@ Test gate
 [ ] Copying a move deliberately wrong (wrong arm) drops that move's rating
 [ ] Ratings appear within about 0.5 s of (move end + your latency)
 [ ] Results screen shows and the total never goes over 13,333
+[ ] Dancing deliberately a quarter beat late on purpose drops ratings; dancing normally (slightly behind the coach) doesn't
+[ ] The latency suggestion only appears when the average timing is outside the tolerance, and nothing changes unless you press the button
 [ ] Play the same song 3 times and write down all 3 totals. Their spread is your noise floor, and Phase 4 uses it. Aim for under 10%
 Phase 4: Fairness
 

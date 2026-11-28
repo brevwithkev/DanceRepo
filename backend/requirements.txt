@@ -5,5 +5,7 @@ mediapipe==1.2.3
 opencv-python==5.1.0.95
 numpy==2.4.6
 librosa==0.11.0
+# Already installed as a librosa dependency; pinned because mapper/clean.py imports it directly.
+scipy==1.17.1
 pytest==9.2.0
 httpx==0.29.0

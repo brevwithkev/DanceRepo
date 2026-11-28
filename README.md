@@ -48,6 +48,17 @@ cd backend;  .\.venv\Scripts\python -m pytest; cd ..
 cd frontend; npm test; cd ..
 ```
 
+## Map a video (Phase 2A)
+```powershell
+cd backend
+# 1. Normalize (trim menus/results with --start/--end, seconds in the raw file; saved to data/maps/<id>.overrides.json)
+.\.venv\Scripts\python -m mapper.normalize "..\data\videos\raw\<file>.mp4" --song-id good-feeling --start 12.5 --end 230
+# 2. Optional: see who is detected, pick a crop or coach number (writes data/pick/<id>.jpg)
+.\.venv\Scripts\python -m mapper.extract ..\data\videos\good-feeling.mp4 --pick
+# 3. Extract the mirrored, cleaned coach track -> data/maps/<id>.poses.json
+.\.venv\Scripts\python -m mapper.extract ..\data\videos\good-feeling.mp4 [--crop x,y,w,h] [--coach N] [--fps 15] [--model full]
+```
+
 ## Data layout (gitignored)
 ```
 data/videos/raw/   downloaded videos

@@ -66,10 +66,14 @@ cd backend
 cd backend
 # normalize + extract + beats/moves -> data/maps/<id>.json (also saves data/maps/<id>.raw.npz)
 .\.venv\Scripts\python -m mapper.build "..\data\videos\raw\<file>.mp4" --song-id good-feeling `
-    [--bpm 107] [--beats-per-move 2] [--popups x,y,w,h] [--popup-delay 0.3] [--title ..] [--artist ..] [--reuse]
+    [--bpm 107] [--beats-per-move 2] [--popups x,y,w,h] [--popup-delay 0.3] [--expected-moves 118] `
+    [--title ..] [--artist ..] [--reuse]
+# Find the popup region: saves data/pick/<id>.popups.N.jpg (raw frames with a pixel grid), then exit
+.\.venv\Scripts\python -m mapper.build "..\dataideosaw\<file>.mp4" --song-id good-feeling --pick-popups
 # Every option is saved in data/maps/<id>.overrides.json, so a plain re-run reproduces the map.
 # --reuse keeps the normalized MP4 and a still-valid raw track (re-clean + re-segment only, seconds).
-# Hand edits in the overrides file: "offset_s", "bpm", "moves" (edits), "exclude": [[start, end]]
+# Hand edits in the overrides file: "offset_s", "bpm", "moves" (edits), "exclude": [[start, end]],
+#   "expected_moves" (the results screen's count; build warns when found differs by more than 3%)
 #   (see the docstring at the top of backend/mapper/build.py)
 
 # Rebuild every song with its saved settings (e.g. after bumping schema_version)

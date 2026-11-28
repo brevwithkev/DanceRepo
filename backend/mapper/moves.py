@@ -97,8 +97,36 @@ def beat_moves(beats: np.ndarray, beats_per_move: int = config.BEATS_PER_MOVE) -
     return [_move(b[i], b[i + beats_per_move], "beats") for i in range(0, len(b) - beats_per_move, beats_per_move)]
 
 
-def _robust_std(x: np.ndarray) -> float:
-    return float(1.4826 * np.median(np.abs(x - np.median(x))))
+def popup_features(times: np.ndarray, brightness: np.ndarray, diff: np.ndarray,
+                   cfg: PopupConfig = PopupConfig()) -> dict:
+    """Per-frame features for detect_popups (all in gray levels, windows in seconds via cfg).
+
+    rise: brightness now minus the minimum over the last rise_window_s (a sharp jump).
+    peak: highest brightness over the next peak_window_s (what the popup reaches).
+    net:  peak minus the median level before the jump (pre_from_s..pre_to_s ago). A burst that
+          only recovers from a dip it caused itself has a high rise but ~0 net gain.
+    dmax: largest frame difference within diff_window_s.
+    """
+    t = np.asarray(times, float)
+    b = np.asarray(brightness, float)
+    d = np.asarray(diff, float)
+    n = len(t)
+    fps = 1.0 / float(np.median(np.diff(t)))
+
+    def frames(s: float) -> int:
+        return max(1, int(round(s * fps)))
+
+    k, dk, a = frames(cfg.rise_window_s), frames(cfg.diff_window_s), frames(cfg.peak_window_s)
+    p0, p1 = frames(cfg.pre_from_s), frames(cfg.pre_to_s)
+    rise, peak, net, dmax = (np.zeros(n) for _ in range(4))
+    for i in range(n):
+        if i:
+            rise[i] = b[i] - b[max(0, i - k):i].min()
+        peak[i] = b[i:i + a + 1].max()
+        pre = b[max(0, i - p0):max(1, i - p1 + 1)]
+        net[i] = peak[i] - float(np.median(pre))
+        dmax[i] = d[max(0, i - dk):i + dk + 1].max()
+    return {"fps": fps, "k": k, "rise": rise, "peak": peak, "net": net, "dmax": dmax}
 
 
 def detect_popups(times: np.ndarray, brightness: np.ndarray, diff: np.ndarray,
@@ -106,38 +134,61 @@ def detect_popups(times: np.ndarray, brightness: np.ndarray, diff: np.ndarray,
     """Times at which a popup APPEARS in the region.
 
     brightness: mean gray level of the region per video frame; diff: mean absolute difference
-    from the previous frame. A popup is a run of frames brighter than the rolling-median
-    background whose start coincides with a frame-difference spike. Disappearing popups
-    (brightness falling) are ignored.
-    """
-    from scipy.ndimage import median_filter
+    from the previous frame.
 
-    times = np.asarray(times, float)
+    1. Candidates: a sharp brightness rise (>= rise_min within rise_window_s) with a frame
+       difference spike, that also leaves the region brighter than before (net >= rise_min).
+       The region does not need to go dark first, so back-to-back popups (the next arriving
+       while the previous still fades) are found.
+    2. Within nms_s only the strongest rise counts (one popup animation = one onset).
+    3. A candidate within follow_s AFTER a kept popup is dropped when it is both much weaker
+       and dimmer than that popup: the star-earned burst decorating a popup already on screen.
+       (Real popups 0.45 s apart, in one-beat moves, rise and peak about as high as the last.)
+    4. A candidate whose region keeps getting brighter well after the jump (late_ratio of its
+       net gain, before the next popup) is a fade-in, not a popup.
+    """
+    t = np.asarray(times, float)
     b = np.asarray(brightness, float)
-    d = np.asarray(diff, float)
-    if len(times) < 3:
+    if len(t) < 3:
         return []
-    fps = 1.0 / float(np.median(np.diff(times)))
-    win = max(3, int(round(cfg.baseline_s * fps)) | 1)
-    excess = b - median_filter(b, size=win, mode="nearest")
-    thr_b = max(cfg.bright_k * _robust_std(excess), cfg.bright_min)
-    thr_d = max(float(np.median(d)) + cfg.diff_k * _robust_std(d), cfg.diff_min)
-    active = excess > thr_b
-    onsets: list[float] = []
-    k = 2  # frames of slack around the run start for the difference spike
-    starts = np.flatnonzero(active & ~np.r_[False, active[:-1]])
-    for s in starts:
-        if d[max(0, s - k):s + k + 1].max() <= thr_d:
+    f = popup_features(t, b, diff, cfg)
+    rise, peak, net, k, fps = f["rise"], f["peak"], f["net"], f["k"], f["fps"]
+    cand = np.flatnonzero((rise >= cfg.rise_min) & (f["dmax"] >= cfg.diff_min) & (net >= cfg.rise_min))
+    kept: list[int] = []
+    for i in cand[np.argsort(-rise[cand], kind="stable")]:
+        if all(abs(t[i] - t[j]) >= cfg.nms_s for j in kept):
+            kept.append(int(i))
+    kept.sort()
+    out: list[int] = []
+    for i in kept:
+        if out:
+            j = out[-1]
+            if (t[i] - t[j] < cfg.follow_s and rise[i] < cfg.follow_rise_ratio * rise[j]
+                    and peak[i] < cfg.follow_peak_ratio * peak[j]):
+                continue
+        out.append(i)
+    final: list[int] = []
+    for n_, i in enumerate(out):
+        lo = i + int(round(cfg.late_from_s * fps))
+        hi = i + int(round(cfg.late_to_s * fps))
+        if n_ + 1 < len(out):  # stop before the next popup
+            hi = min(hi, out[n_ + 1] - int(round(cfg.late_margin_s * fps)))
+        if hi > lo and b[lo:hi].max() - peak[i] > cfg.late_ratio * net[i]:
             continue
-        t = float(times[s])
-        if not onsets or t - onsets[-1] >= cfg.min_gap_s:
-            onsets.append(t)
+        final.append(i)
+    onsets = []
+    for i in final:
+        # the rise peaks up to k frames after the popup starts: report the first frame of the jump
+        lo = max(1, i - k + 1)
+        steps = b[lo:i + 1] - b[lo - 1:i]
+        big = np.flatnonzero(steps >= cfg.onset_fraction * rise[i])
+        onsets.append(float(t[lo + big[0]] if big.size else t[i]))
     return onsets
 
 
 def popup_moves(popups: list[float], delay: float, base: list[dict], duration: float,
                 cfg: PopupConfig = PopupConfig()) -> list[dict]:
-    """Moves ending `delay` before each popup; beat moves fill everywhere no popup move is.
+    """Moves ending `delay` before each popup; beat moves fill the gaps between popup moves.
 
     A popup move starts where the previous popup move ended if that is at most max_move_s
     earlier; otherwise it gets the typical beat-move length.
@@ -153,7 +204,13 @@ def popup_moves(popups: list[float], delay: float, base: list[dict], duration: f
         if e - s >= 0.2:
             out.append(_move(s, e, "popups"))
             prev = e
-    kept = [m for m in base if not any(m["start"] < p["end"] and m["end"] > p["start"] for p in out)]
+    if not out:
+        return list(base)  # no popups at all: plain beat moves
+    # Beat moves fill missed popups BETWEEN the first and last popup move only: before the first
+    # and after the last popup the coach isn't dancing a scored move (intro/outro).
+    lo, hi = out[0]["start"], out[-1]["end"]
+    kept = [m for m in base if m["start"] >= lo and m["end"] <= hi
+            and not any(m["start"] < p["end"] and m["end"] > p["start"] for p in out)]
     return sorted(out + kept, key=lambda m: m["start"])
 
 

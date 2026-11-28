@@ -78,12 +78,33 @@ MIN_BEAT_COVERAGE = 0.5
 
 @dataclass(frozen=True)
 class PopupConfig:
-    """Rating popup detection in a screen region (moves.detect_popups)."""
+    """Rating popup detection in a screen region (moves.detect_popups).
 
-    baseline_s: float = 3.0  # rolling-median window for the region's background brightness
-    bright_k: float = 4.0  # brightness rise must exceed this many robust std devs of the signal...
-    bright_min: float = 12.0  # ...and at least this many gray levels (0-255)
-    diff_k: float = 4.0  # frame difference must exceed median + this many robust std devs...
-    diff_min: float = 6.0  # ...and at least this many gray levels
-    min_gap_s: float = 0.5  # two popups closer than this are one popup
+    Tuned on three gameplay recordings (results-screen move counts in brackets):
+    The Greatest JD2017 118/118, Good Feeling JD4 288/291, Maps JD2015 152/151.
+    """
+
+    # A popup appears with a burst: mean brightness jumps within a few frames.
+    rise_window_s: float = 0.07
+    rise_min: float = 18.0  # dim "GOOD" popups rise 24-31 gray levels
+    diff_window_s: float = 0.035  # a frame-difference spike must be within this of the rise...
+    diff_min: float = 6.0  # ...and at least this big (mean abs difference, gray levels)
+    peak_window_s: float = 0.1  # the popup's peak brightness is taken over this long after the jump
+    pre_from_s: float = 0.2  # "before" level = median brightness from this long before the jump...
+    pre_to_s: float = 0.04  # ...to this long before it
+    nms_s: float = 0.3  # one popup animation = one onset (the strongest rise within this window)
+    # Star-earned bursts decorate a popup 0.47-0.63 s after it, with < 0.4x its rise and a lower
+    # peak; real one-beat popups 0.45 s apart rise >= 0.55x and peak about as high.
+    follow_s: float = 0.7
+    follow_rise_ratio: float = 0.5
+    follow_peak_ratio: float = 0.8
+    # Fade-ins keep brightening after the jump; popups peak within ~0.1 s.
+    late_from_s: float = 0.15
+    late_to_s: float = 0.4
+    late_margin_s: float = 0.05  # the late window stops this long before the next popup
+    late_ratio: float = 0.5
     max_move_s: float = 4.0  # a popup move starts at the previous popup's move end if it is this close
+    # A popup's rise peaks up to rise_window_s late; the onset is the first frame of the jump
+    # that reaches this fraction of the rise.
+    onset_fraction: float = 0.25
+    count_tolerance: float = 0.03  # warn when found and expected move counts differ by more

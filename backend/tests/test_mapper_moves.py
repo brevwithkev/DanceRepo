@@ -101,52 +101,130 @@ def test_make_moves_numbers_from_zero():
 # --- popups --------------------------------------------------------------------------------
 
 
-def popup_signals(popups, seconds=20.0, fps=30.0, length=0.4, seed=0):
-    """Region brightness/diff of a dark, noisy background with bright popups appearing."""
+FPS = 60.0
+
+
+def region(seconds=20.0, fps=FPS, level=30.0, noise=1.5, seed=0):
     rng = np.random.default_rng(seed)
     t = np.arange(int(seconds * fps)) / fps
-    b = 40 + rng.normal(0, 1.5, len(t))
-    for p in popups:
-        on = (t >= p) & (t < p + length)
-        b[on] += 120
-    d = np.r_[0, np.abs(np.diff(b))]
-    return t, b, d
+    return t, level + rng.normal(0, noise, len(t))
 
 
-def test_detect_popups_finds_appearances_only():
+def add_popup(t, b, at, height=130.0, fade_s=1.0, ramp_frames=1):
+    """Like the real ones: a burst that jumps up within a frame or two, then fades out. The
+    popup covers what was there before (the brightness becomes max(old, popup))."""
+    dt = t - at
+    rampup = np.clip((dt + 1 / FPS) * FPS / ramp_frames, 0, 1)
+    pop = np.where(dt >= -1 / FPS * ramp_frames, height * rampup * np.exp(-np.clip(dt, 0, None) / (fade_s / 3)), 0)
+    base = np.median(b)
+    return np.maximum(b, base + pop)
+
+
+def signals(b):
+    return np.r_[0, np.abs(np.diff(b))]
+
+
+def check(t, b, truth, tol=2 / FPS):
+    found = np.array(detect_popups(t, b, signals(b)))
+    assert len(found) == len(truth), (found.round(3).tolist(), truth)
+    assert np.abs(found - np.array(truth)).max() <= tol, (found.round(3).tolist(), truth)
+
+
+def test_finds_separate_popups():
+    t, b = region()
     truth = [2.0, 3.4, 5.0, 6.2, 9.9, 15.0]
-    t, b, d = popup_signals(truth)
-    found = detect_popups(t, b, d)
-    assert len(found) == len(truth)
-    assert np.abs(np.array(found) - truth).max() <= 1 / 30 + 1e-9
+    for p in truth:
+        b = add_popup(t, b, p, fade_s=0.6)
+    check(t, b, truth)
 
 
-def test_detect_popups_ignores_noise_and_slow_lighting_changes():
-    t, b, d = popup_signals([])
-    b = b + 30 * np.sin(2 * np.pi * t / 15)  # slow drift, no popups
-    d = np.r_[0, np.abs(np.diff(b))]
-    assert detect_popups(t, b, d) == []
+def test_back_to_back_popups_while_the_previous_is_still_visible():
+    # the case the old baseline detector missed: the region never goes dark between popups
+    t, b = region()
+    truth = list(np.arange(1.0, 18.0, 1.25))
+    for p in truth:
+        b = add_popup(t, b, p, fade_s=2.0)
+    assert b[int(3.2 * FPS)] > 60  # still bright just before the next popup
+    check(t, b, truth)
+
+
+def test_one_beat_moves_popups_half_a_second_apart():
+    t, b = region()
+    truth = list(np.round(np.arange(2.0, 8.0, 0.47), 3))
+    for p in truth:
+        b = add_popup(t, b, p, height=150, fade_s=1.2)
+    check(t, b, truth)
+
+
+def test_dim_good_popup_is_found():
+    t, b = region(level=13.0)
+    b = add_popup(t, b, 4.0, height=28.0)
+    check(t, b, [4.0])
+
+
+def test_ignores_noise_drift_and_fade_in():
+    t, b = region()
+    b = b + 30 * np.sin(2 * np.pi * t / 15)  # slow lighting drift
+    assert detect_popups(t, b, signals(b)) == []
+    # the song fading in from black: steady 15-level steps every other frame for 1 s
+    fade = np.clip((t - 1.0) / 1.0, 0, 1) * 120
+    b2 = region()[1] + np.floor(fade / 15) * 15
+    assert detect_popups(t, b2, signals(b2)) == []
+
+
+def test_star_burst_on_a_popup_already_on_screen_is_ignored():
+    t, b = region()
+    b = add_popup(t, b, 3.0, height=165, fade_s=1.5)
+    # 0.5 s later a smaller burst (0.35x the rise, lower peak) plays on top of the same popup
+    burst = (t >= 3.5) & (t < 3.65)
+    b[burst] += 55
+    check(t, b, [3.0])
+
+
+def test_burst_that_dips_and_recovers_is_ignored():
+    t, b = region(level=200.0)
+    b = add_popup(t, b, 3.0, height=25, fade_s=5.0)
+    # as on Maps: one frame dips to 162, then it recovers over ~5 frames to where it was
+    # (measured: 198, 200, 162, 179, 191, 197, 200, 202)
+    i = int(3.6 * FPS)
+    b[i:i + 6] = b[i:i + 6] - np.array([40, 23, 11, 5, 2, 0])
+    check(t, b, [3.0])
 
 
 def test_flickering_popup_counts_once():
-    t, b, d = popup_signals([4.0])
-    b[(t > 4.2) & (t < 4.25)] -= 120  # popup flickers off for one frame
-    d = np.r_[0, np.abs(np.diff(b))]
-    assert len(detect_popups(t, b, d)) == 1
+    t, b = region()
+    b = add_popup(t, b, 4.0, fade_s=1.0)
+    k = int(4.2 * FPS)
+    b[k] -= 100  # one dark frame
+    check(t, b, [4.0])
 
 
-def test_popup_moves_subtract_delay_and_fall_back_to_beats():
+def test_onset_is_the_first_frame_of_a_two_frame_jump():
+    # 30 fps content doubled to 60 fps: the jump is spread over two frames
+    t, b = region()
+    b = add_popup(t, b, 5.0, ramp_frames=2)
+    found = detect_popups(t, b, signals(b))
+    assert len(found) == 1 and abs(found[0] - 5.0) <= 1.5 / FPS
+
+
+def test_popup_moves_subtract_delay_and_fill_gaps_with_beats():
     beats = np.arange(0, 20.01, 0.5)
     base = beat_moves(beats)  # 1 s moves
-    popups = [5.3, 6.3, 7.8]  # popups only in 5..8 s
-    moves = popup_moves(popups, 0.3, base, 20.0)
-    pop = [m for m in moves if m["source"] == "popups"]
-    assert [(m["start"], m["end"]) for m in pop] == [(4.0, 5.0), (5.0, 6.0), (6.0, 7.5)]
-    beatm = [m for m in moves if m["source"] == "beats"]
-    assert beatm[0]["start"] == 0.0 and beatm[-1]["end"] == 20.0
-    assert not any(b["start"] < p["end"] and b["end"] > p["start"] for b in beatm for p in pop)
-    for a, b in zip(moves, moves[1:]):
-        assert a["end"] <= b["start"]
+    popups = [5.3, 6.3, 12.3, 13.3]
+    moves = popup_moves(popups, 0.3, base, 20.0, PopupConfig(max_move_s=4.0))
+    pop = [(m["start"], m["end"]) for m in moves if m["source"] == "popups"]
+    # 6.0 -> 12.0 is longer than max_move_s, so the 12.0 move gets the typical 1 s length
+    assert pop == [(4.0, 5.0), (5.0, 6.0), (11.0, 12.0), (12.0, 13.0)]
+    beatm = [(m["start"], m["end"]) for m in moves if m["source"] == "beats"]
+    # beat moves fill the gap between popups (a missed popup) but not the intro or outro
+    assert beatm == [(6.0, 7.0), (7.0, 8.0), (8.0, 9.0), (9.0, 10.0), (10.0, 11.0)]
+    for x, y in zip(moves, moves[1:]):
+        assert x["end"] <= y["start"]
+
+
+def test_no_popups_at_all_keeps_beat_moves():
+    base = beat_moves(np.arange(0, 5.01, 0.5))
+    assert popup_moves([], 0.3, base, 5.0) == base
 
 
 def test_popup_far_from_the_previous_starts_a_typical_length_move():

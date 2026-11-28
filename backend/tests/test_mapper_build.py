@@ -119,6 +119,55 @@ def test_build_rejects_overlapping_manual_moves(tmp_path, dirs):
     assert not (maps / "s.json").exists()
 
 
+@needs_ffmpeg
+def test_expected_moves_is_saved_reported_and_cleared(tmp_path, dirs, capsys):
+    maps, videos, _ = dirs
+    raw = make_raw(tmp_path / "s.mp4")
+    m = json.loads(build_mod.build(raw, "s", bpm="120", expected_moves="40", videos_dir=videos,
+                                   maps_dir=maps).read_text())
+    assert overrides.load("s", maps)["expected_moves"] == 40
+    assert m["mapper"]["expected_moves"] == 40
+    out = capsys.readouterr().out
+    assert f"moves: {len(m['moves'])} found / 40 expected" in out and "WARNING" in out
+    build_mod.build(raw, "s", expected_moves="none", reuse=True, videos_dir=videos, maps_dir=maps)
+    assert "expected_moves" not in overrides.load("s", maps)
+
+
+def test_count_check_warns_beyond_3_percent():
+    assert build_mod.count_check("popups", 117, 118) == ("popups: 117 found / 118 expected (-1, 0.8%)", False)
+    line, off = build_mod.count_check("moves", 76, 118)
+    assert off and "(-42, 35.6%)" in line and "WARNING" in line
+    assert build_mod.count_check("m", 103, 100)[1] is False  # exactly 3% is fine
+    assert build_mod.count_check("m", 104, 100)[1] is True
+    assert build_mod.count_check("m", 96, 100)[1] is True
+    assert build_mod.count_check("m", 50, None) == ("m: 50 found (no expected_moves set)", False)
+
+
+def test_pick_times_spread_over_the_song():
+    ts = build_mod.pick_times(100.0, 6)
+    assert len(ts) == 6 and ts[0] == 15.0 and ts[-1] == 85.0 and ts == sorted(ts)
+    assert build_mod.pick_times(10.0, 1) == [5.0]
+
+
+@needs_ffmpeg
+def test_pick_popups_saves_grid_frames_at_normalized_scale(tmp_path, dirs):
+    import cv2
+
+    maps, _, _ = dirs
+    raw = tmp_path / "tall.mp4"
+    subprocess.run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                    "-i", "color=black:size=1920x1440:rate=10:duration=6", "-c:v", "libx264",
+                    "-pix_fmt", "yuv420p", str(raw)], check=True)
+    overrides.update("tall", {"trim_start_s": 1.0, "trim_end_s": 5.0, "popups": [300, 150, 200, 100]}, maps)
+    paths = build_mod.pick_popups(raw, "tall", n=3, maps_dir=maps, pick_dir=tmp_path / "pick")
+    assert [p.name for p in paths] == ["tall.popups.1.jpg", "tall.popups.2.jpg", "tall.popups.3.jpg"]
+    img = cv2.imread(str(paths[0]))
+    assert img.shape[:2] == (1080, 1440)  # scaled like normalize: max 1080 tall
+    assert img[300:700, 100].mean() > 40  # grid line at x=100 on a black frame
+    edge = img[160:240, 300].astype(int)  # left edge of the saved region, drawn magenta
+    assert edge[:, 0].mean() > 150 and edge[:, 2].mean() > 150 and edge[:, 1].mean() < 100
+
+
 def test_main_reports_failures():
     assert build_mod.main(["does-not-exist.mp4"]) == 1
 

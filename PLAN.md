@@ -95,7 +95,7 @@ Don't build any pose tracking yet. When done, list the commands I should run to 
 ### Prompt 0B: feasibility spike (do this before Phase 1)
 The biggest unknown in the whole plan is whether MediaPipe can track Just Dance coaches, who often have glowing outlines, costumes and props. Find out now, not in Phase 2.
 ```
-Write a throwaway script backend/mapper/spike.py: run Python MediaPipe Pose Landmarker (heavy model from models/, VIDEO mode, numPoses 1) on the first 60 s of a video and write an MP4 with the skeleton drawn on it. No tests needed. Print how many seconds per second of video it took.
+Write a throwaway script backend/mapper/spike.py: run Python MediaPipe Pose Landmarker (full model from models/, VIDEO mode, numPoses 1) on the first 60 s of a video and write an MP4 with the skeleton drawn on it. No tests needed. Print how many seconds per second of video it took.
 ```
 
 ### Test gate
@@ -182,7 +182,7 @@ Goal: one command turns a downloaded video into a normalized video plus a map fi
 ```
 Phase 2A of PLAN.md.
 
-1. backend/mapper/normalize.py: `python -m mapper.normalize data/videos/raw/<file>` uses ffmpeg to convert to H.264 + AAC MP4, constant frame rate, max 1080p, -movflags +faststart, written to data/videos/<song_id>.mp4. Both the browser and the mapper use this file, so their timestamps agree. Downloaded videos are often VP9/AV1 or variable frame rate, which makes OpenCV timestamps drift from what Chrome plays.
+1. backend/mapper/normalize.py: `python -m mapper.normalize data/videos/raw/<file>` uses ffmpeg to convert to H.264 + AAC MP4, constant frame rate, max 1080p, -movflags +faststart, -avoid_negative_ts make_zero, written to data/videos/<song_id>.mp4. Both the browser and the mapper use this file, so their timestamps agree. Downloaded videos are often VP9/AV1 or variable frame rate, which makes OpenCV timestamps drift from what Chrome plays, and audio priming or edit lists can make a file start at a time other than 0. Add a pytest (ffprobe) that the first video frame's timestamp in a normalized file is 0.
 2. backend/mapper/extract.py: `python -m mapper.extract data/videos/<song_id>.mp4`.
    - Read with OpenCV. Timestamps = frame_index / fps (valid because the file is constant frame rate). Sample at 15 fps (--fps to change); use grab() for skipped frames and retrieve() only for sampled ones. Downscale sampled frames to ~720 px tall before pose.
    - Optional --crop x,y,w,h to crop to the coach and cut out UI and backup dancers. Add --pick, which saves the first frame with detected people boxed and numbered so I can choose.
@@ -204,7 +204,7 @@ Phase 2B of PLAN.md. Build mapper/moves.py and `python -m mapper.build <raw vide
 4. Manual overrides: if data/maps/<song_id>.overrides.json exists, apply it ({"offset_s", "bpm", "moves": [edits]}), marking edited moves source "manual".
 5. Debug script: renders the video with the coach skeleton (un-mirrored back for display), the move number, a flash on every beat AND a click mixed into the audio on every beat, so sync errors are audible.
 6. Write backend/tests/fixtures/contract_map.json: a tiny map built through the real mirror function from a synthetic coach raising their LEFT arm. Phase 3 TypeScript tests load the same file.
-7. Tests: map schema validation (schema_version present, 33 landmarks per frame, frames sorted by t, moves start < end, non-overlapping, inside duration) and the map is under 5 MB.
+7. Tests: map schema validation (schema_version present, at least one move, 33 landmarks per frame, frames sorted by t, moves start < end, non-overlapping, inside duration) and the map is under 5 MB.
 ```
 
 ### Test gate
@@ -229,7 +229,7 @@ Phase 3A of PLAN.md. Build frontend/src/scoring/ as pure TypeScript with vitest 
 1. features.ts: from 33 world landmarks, compute unit direction vectors for 8 limb segments (L/R upper arm, forearm, thigh, shin) plus the torso (hip-mid -> shoulder-mid). Multiply z by 0.5 before normalizing, because single-camera depth is the noisiest axis. Unit vectors make the score independent of body size and position. Use segments, not joint angles: a shoulder angle can't tell arm-forward from arm-out-to-the-side.
 2. Also compute facesCamera(frame): false when shoulder width in x is small relative to torso length, or nose visibility is low.
 3. compareFrame(player, coach): per segment, the angle between player and coach vectors. Weight = config weight (arms higher than legs) x min visibility of the segment's endpoints across player and coach. Segments under 0.3 visibility get ~0 weight. Map the weighted mean angle error to 0-100 with a piecewise-linear curve from config (start: 100 at <= 15 deg, 0 at >= 60 deg). Return {score, totalWeight}. If totalWeight is below a config minimum, the frame is unscorable (null), not 0.
-4. L/R swap: ONLY when the coach frame has facesCamera false, also compare against the coach with left/right swapped and keep the better score. MediaPipe often mixes up left and right when a dancer faces away. Never do this for front-facing frames, or doing the move with the wrong arm would score as correct.
+4. L/R swap: ONLY when the coach frame OR the player frame has facesCamera false, also compare against the coach with left/right swapped and keep the better score. MediaPipe often mixes up left and right when a dancer faces away (including me, e.g. when I'm late on a turn). Never do this when both face the camera, or doing the move with the wrong arm would score as correct.
 5. scoreMove(playerFrames, coachFrames, move, latencyMs):
    - Shift player timestamps by -latencyMs.
    - Search ONE lag for the whole move over -150..+150 ms in ~33 ms steps. For each lag, interpolate player features at each coach timestamp and average compareFrame. Keep the best lag. (Matching each frame independently would let loose timing and held poses score too well.)
@@ -256,7 +256,7 @@ Phase 3B of PLAN.md. Build a /play/:songId page.
 4. When a move ends, wait latencyMs + 150 ms + one frame so the matching player frames have arrived, then call scoreMove and show the rating popup (Perfect/Super/Good/OK/X) for 600 ms. Show a running score bar.
 5. Start only from a click or key press (Chrome blocks autoplay with sound otherwise), then a 3-2-1 countdown. Space pauses/resumes; moves that overlap a pause aren't scored. Disable seeking during play.
 6. On song end, show a results screen: total, count of each rating, and the 5 worst moves with timestamps.
-7. Log every move's raw score, best lag and unscorable flag to the console, and keep them in the results object.
+7. Log every move's raw score, best lag and unscorable flag to the console, and keep them in the results object along with each move's cutoff time (the latest player-frame timestamp the live scorer included).
 ```
 
 ### Test gate
@@ -279,10 +279,11 @@ Goal: scores that don't depend on where you stand in the frame, how far away you
 ```
 Phase 4A of PLAN.md.
 
-1. A "record session" toggle on /play. When on, the results screen POSTs to /api/recordings, which saves data/recordings/<song>_<label>_<n>.json: the full song-time-stamped pose stream, latencyMs, map schema_version, app git hash and the live per-move scores. label is one of center, left-edge, right-edge, near, far, or free text.
+1. A "record session" toggle on /play. When on, the results screen POSTs to /api/recordings, which saves data/recordings/<song>_<label>_<n>.json: the full song-time-stamped pose stream, latencyMs, map schema_version, app git hash and the live per-move scores with each move's cutoff time. label is one of center, left-edge, right-edge, near, far, or free text.
 2. frontend/scripts/rescore.ts, run with `npm run rescore -- data/recordings/<song>_*.json`. It IMPORTS src/scoring (no copy, no port), rescores each recording against its map, and prints a table: label, run, total, mean move score, per-segment mean error, % unscorable frames.
 3. Group by label. Flag any label whose mean total differs from center's mean by more than max(8%, 2 x center's run-to-run spread).
-4. Test: rescoring a recording reproduces its live move scores exactly. It's the same code, so any mismatch is a timing or state bug, not rounding.
+4. When rescoring a move, use only player frames up to that move's saved cutoff time, exactly as the live scorer saw them (late frames can be in the recording but missed live). Add a --full flag that ignores cutoffs for analysis.
+5. Test: rescoring with cutoffs reproduces the live move scores exactly. It's the same code and the same frames, so any mismatch is a real timing or state bug.
 ```
 
 ### Prompt 4B: fixes (only if 4A shows a problem)
@@ -315,7 +316,7 @@ Tables: songs (id, title, artist, video_file, map_file, schema_version, duration
 4. Guess title/artist from the filename; PATCH /api/songs/:id lets me edit them. POST /api/songs/:id/retry re-queues a failed song. POST /api/rebuild re-queues all songs whose schema_version is out of date.
 5. GET /api/songs (with status), GET /api/songs/:id/thumbnail (ffmpeg frame at min(30 s, half the duration)).
 6. POST /api/plays saves a result from the play screen; GET /api/stats returns best score per song, plays per week and total dance time.
-7. pytest with a temp database, using fixtures in backend/tests/fixtures/: a 5 s webcam clip of me (I'll provide it) that should map successfully, and a corrupt file that should fail without blocking the other. Also check that a play saves.
+7. pytest with a temp database, using fixtures in backend/tests/fixtures/: a 5 s webcam clip of me (I'll provide it; it has no music, so the test passes --bpm 120 instead of relying on beat detection) that should map successfully, and a corrupt file that should fail without blocking the other. A map with zero moves counts as a failure, and the validator must reject it. Also check that a play saves.
 
 Update the README with the worker command.
 ```

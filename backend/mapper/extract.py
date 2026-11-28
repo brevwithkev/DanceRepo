@@ -179,7 +179,7 @@ def pick(video: Path, song_id: str, crop, model: str, target_fps: Fraction) -> i
 
 
 def extract(video: Path, song_id: str, crop, model: str, target_fps: Fraction, coach_rank: int = 0,
-            raw_out: Path | None = None) -> dict:
+            raw_out: Path | None = None, raw_meta: dict | None = None) -> dict:
     import cv2
 
     cap = cv2.VideoCapture(str(video))
@@ -192,23 +192,28 @@ def extract(video: Path, song_id: str, crop, model: str, target_fps: Fraction, c
           f"sampling {float(target_fps):g} fps, model {model}, crop {crop}")
 
     tracker = CoachTracker(initial_rank=coach_rank)
-    times, worlds, viss = [], [], []
+    times, worlds, viss, imgs = [], [], [], []
     start = time.perf_counter()
     next_report = 10.0
     with _landmarker(model) as lm:
         for i, frame in _sampled_frames(cap, src_fps, target_fps):
             t = frame_time(i, src_fps)
-            image, _ = _prepare(frame, crop)
+            image, (cx, cy, cw, ch) = _prepare(frame, crop)
             result, people = _detect(lm, image, round(i * 1000 / src_fps))
             k = tracker.update(t, people)
             w = np.full((N, 3), np.nan)
             v = np.zeros(N)
+            xy = np.full((N, 2), np.nan)
             if k is not None:
                 pose = result.pose_world_landmarks[k]
                 img = result.pose_landmarks[k]
                 w = np.array([[p.x, p.y, p.z] for p in pose])
                 v = np.array([(p.visibility if p.visibility is not None else q.visibility) or 0.0
                               for p, q in zip(pose, img)])
+                # image landmarks of the crop -> normalized to the full frame (debug video only)
+                H, W = frame.shape[:2]
+                xy = np.array([[(cx + q.x * cw) / W, (cy + q.y * ch) / H] for q in img])
+            imgs.append(xy)
             times.append(t)
             worlds.append(w)
             viss.append(v)
@@ -226,7 +231,8 @@ def extract(video: Path, song_id: str, crop, model: str, target_fps: Fraction, c
         rawtrack.save_raw(raw_out, np.array(times), np.array(worlds), np.array(viss),
                           {"song_id": song_id, "video_file": video.name, "model": model,
                            "crop": list(crop) if crop else None, "fps_sampled": float(target_fps),
-                           "duration_s": duration})
+                           "duration_s": duration,
+                           "coach_gaps": [[a, b] for a, b in tracker.gaps], **(raw_meta or {})}, img=np.array(imgs))
         print(f"  saved raw track {raw_out}")
     frames, stats = build_frames(np.array(times), np.array(worlds), np.array(viss), float(target_fps))
     wall = time.perf_counter() - start
@@ -234,15 +240,22 @@ def extract(video: Path, song_id: str, crop, model: str, target_fps: Fraction, c
         print(f"  coach lost {a:.2f}-{b:.2f} s ({b - a:.2f} s), re-acquired")
     print(f"processed {duration:.1f} s of video in {wall:.1f} s: {duration / wall:.2f}x real time")
     print(f"  clean: {stats}")
+    return poses_dict(song_id, video.name, model, crop, float(target_fps), duration, frames, stats,
+                      tracker.gaps)
+
+
+def poses_dict(song_id: str, video_file: str, model: str, crop, fps: float, duration: float,
+               frames: list[dict], stats: dict, gaps) -> dict:
+    """The pose part of a map (everything except title/artist, beats, bpm, moves)."""
     return {
         "song_id": song_id,
-        "video_file": video.name,
+        "video_file": video_file,
         "mapper": {
             "model": model,
             "crop": list(crop) if crop else None,
-            "fps_sampled": float(target_fps),
+            "fps_sampled": fps,
             "clean": stats,
-            "coach_gaps": [[round(a, 3), round(b, 3)] for a, b in tracker.gaps],
+            "coach_gaps": [[round(a, 3), round(b, 3)] for a, b in gaps],
         },
         "duration_s": round(duration, 3),
         "mirrored": True,

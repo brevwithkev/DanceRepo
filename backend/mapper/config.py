@@ -63,3 +63,27 @@ class CleanConfig:
     # Smoothing (Savitzky-Golay, zero phase)
     smooth_window_s: float = 0.35
     smooth_polyorder: int = 2
+
+
+# build.py / moves.py (Phase 2B)
+DEBUG_DIR = DATA_DIR / "debug"
+AUDIO_SR = 22050  # beat tracking sample rate
+BEATS_PER_MOVE = 2
+POPUP_DELAY_S = 0.3  # a rating popup appears this long after its move ends
+MAX_MAP_BYTES = 5_000_000
+# With --bpm, beat_track still aligns beats to onsets. If it finds fewer than this fraction of the
+# beats the tempo implies (silent or beatless audio), use an even grid at that tempo instead.
+MIN_BEAT_COVERAGE = 0.5
+
+
+@dataclass(frozen=True)
+class PopupConfig:
+    """Rating popup detection in a screen region (moves.detect_popups)."""
+
+    baseline_s: float = 3.0  # rolling-median window for the region's background brightness
+    bright_k: float = 4.0  # brightness rise must exceed this many robust std devs of the signal...
+    bright_min: float = 12.0  # ...and at least this many gray levels (0-255)
+    diff_k: float = 4.0  # frame difference must exceed median + this many robust std devs...
+    diff_min: float = 6.0  # ...and at least this many gray levels
+    min_gap_s: float = 0.5  # two popups closer than this are one popup
+    max_move_s: float = 4.0  # a popup move starts at the previous popup's move end if it is this close

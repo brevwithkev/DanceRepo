@@ -61,10 +61,33 @@ cd backend
 .\.venv\Scripts\python -m mapper.report good-feeling [--min-fill 0.5]
 ```
 
+## Build a map (Phase 2B)
+```powershell
+cd backend
+# normalize + extract + beats/moves -> data/maps/<id>.json (also saves data/maps/<id>.raw.npz)
+.\.venv\Scripts\python -m mapper.build "..\data\videos\raw\<file>.mp4" --song-id good-feeling `
+    [--bpm 107] [--beats-per-move 2] [--popups x,y,w,h] [--popup-delay 0.3] [--title ..] [--artist ..] [--reuse]
+# Every option is saved in data/maps/<id>.overrides.json, so a plain re-run reproduces the map.
+# --reuse keeps the normalized MP4 and a still-valid raw track (re-clean + re-segment only, seconds).
+# Hand edits in the overrides file: "offset_s", "bpm", "moves" (edits), "exclude": [[start, end]]
+#   (see the docstring at the top of backend/mapper/build.py)
+
+# Rebuild every song with its saved settings (e.g. after bumping schema_version)
+.\.venv\Scripts\python -m mapper.rebuild_all [--reuse] [--only good-feeling]
+
+# Debug video -> data/debug/<id>.mp4: skeleton colored by joint status, move number, time,
+# a flash + click on every beat (high click = move start). --raw draws the uncleaned track.
+.\.venv\Scripts\python -m mapper.debug_video good-feeling [--raw] [--from 60 --to 80]
+
+# Regenerate backend/tests/fixtures/contract_map.json after a format change
+.\.venv\Scripts\python -m mapper.contract
+```
+
 ## Data layout (gitignored)
 ```
 data/videos/raw/   downloaded videos
 data/videos/       normalized MP4s
-data/maps/         generated maps
+data/maps/         generated maps, overrides, raw tracks
+data/debug/        debug videos
 data/recordings/   pose recordings
 ```

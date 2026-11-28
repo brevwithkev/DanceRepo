@@ -42,12 +42,11 @@ class TrackConfig:
 class CleanConfig:
     """Track cleaning (mapper/clean.py)."""
 
-    # a. L/R swap repair: metres of "jump" charged per frame a pair is left swapped. A swap is
-    #    repaired only when it removes more jump than this costs, so with jump-in + jump-out of
-    #    ~0.8 m (hips), swaps up to ~25 samples get repaired, and normal motion never swaps.
+    # a. L/R swap repair: metres of "jump" charged per pair per frame a group is left flipped.
+    #    A flip must also leave its frames with fewer bad joints (see clean.repair_swaps).
     swap_penalty: float = 0.03
     # b. Sanity check
-    bone_tolerance: float = 0.30  # bone more than 30% off its song median marks both joints bad
+    bone_tolerance: float = 0.30  # bone more than 30% LONGER than its song median (short is never bad)
     # Motion check. Real dance moves reach 8-9 m/s at the wrist, so speed alone is only a hard
     # ceiling for impossible values; wrong poses are caught by the spike test instead.
     max_joint_speed: float = 15.0  # m/s in hip-centred world coords: hard ceiling

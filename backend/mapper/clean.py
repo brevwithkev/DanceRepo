@@ -1,6 +1,9 @@
 """Clean and smooth the (already mirrored) coach track. Pure numpy functions, no I/O.
 
-Order (PLAN.md Phase 2A): a. L/R swap repair, b. sanity check, c. gap filling, then smoothing.
+Order: b. sanity check (bone + spike + ceiling) on the raw track, a. L/R swap repair (a whole
+limb chain or the whole body, accepted only if the swapped frames have fewer bad joints), the
+sanity check again on the repaired track, c. gap filling, then smoothing. The swap repair runs
+after the checks because it is judged by them (revised after the full Maps run).
 
 Arrays: times (T,) seconds, world (T, 33, 3) metres with NaN where no pose was found,
 vis (T, 33) in [0, 1].
@@ -16,6 +19,17 @@ from scipy.signal import savgol_filter
 from .config import CleanConfig
 from .landmarks import LR_PAIRS, SANITY_BONES
 
+# Pair groups the swap repair may flip. A swap must flip a whole chain or the whole body;
+# a lone wrist "swap" is a wrong pose, not a left/right mix-up.
+ARM_PAIRS = [k for k, (l, _) in enumerate(LR_PAIRS) if 11 <= l <= 22]  # shoulder..hand
+LEG_PAIRS = [k for k, (l, _) in enumerate(LR_PAIRS) if l >= 23]  # hip..foot
+BODY_PAIRS = list(range(len(LR_PAIRS)))  # everything, face included
+SWAP_GROUPS = (("body", BODY_PAIRS), ("arms", ARM_PAIRS), ("legs", LEG_PAIRS))
+
+# Distal end of each limb bone (blamed when both ends' other bones look fine).
+DISTAL = {(11, 13): 13, (13, 15): 15, (12, 14): 14, (14, 16): 16,
+          (23, 25): 25, (25, 27): 27, (24, 26): 26, (26, 28): 28}
+
 
 @dataclass
 class CleanResult:
@@ -24,6 +38,9 @@ class CleanResult:
     filled: np.ndarray  # (T, 33) bool: interpolated joints
     usable: np.ndarray  # (T, 33) bool: real or filled positions (smoothing runs over these)
     stats: dict
+    # (T, 33) bool masks on the repaired track: "swapped", "bone", "spike", "ceiling", "bad",
+    # "low_vis", "no_pose" (used by mapper.report)
+    checks: dict
 
 
 def _finite(world: np.ndarray) -> np.ndarray:
@@ -33,45 +50,104 @@ def _finite(world: np.ndarray) -> np.ndarray:
 # --- a. L/R swap repair -------------------------------------------------------------------
 
 
-def repair_swaps(world: np.ndarray, cfg: CleanConfig = CleanConfig()) -> tuple[np.ndarray, np.ndarray]:
-    """Swap a left/right pair back where the swapped version matches the neighbouring frames much better.
+def _swap_pairs(world: np.ndarray, rows, pair_ks) -> np.ndarray:
+    """Copy of world with the given pairs swapped on the given rows."""
+    out = np.array(world, copy=True)
+    for k in pair_ks:
+        l, r = LR_PAIRS[k]
+        out[rows, l], out[rows, r] = world[rows, r], world[rows, l]
+    return out
 
-    Per pair, choose for every frame "as detected" or "swapped" so that the total jump
-    between consecutive frames, plus swap_penalty metres for every frame left swapped, is
-    smallest (2-state Viterbi). A short swap is repaired because repairing it removes two large
-    jumps; one garbage frame cannot flip the rest of the song, because staying swapped costs
-    swap_penalty on every frame. Frames where the pair is missing are skipped.
+
+def _group_viterbi(world: np.ndarray, pair_ks, penalty: float) -> np.ndarray:
+    """(T,) bool: frames where flipping the whole group gives the smallest total jump.
+
+    2-state Viterbi over frames where every joint of the group is finite: the cost is the total
+    jump between consecutive frames plus `penalty` metres for every frame left flipped, so one
+    garbage frame cannot flip the rest of the song.
+    """
+    T = world.shape[0]
+    joints_l = [LR_PAIRS[k][0] for k in pair_ks]
+    joints_r = [LR_PAIRS[k][1] for k in pair_ks]
+    fin = _finite(world)
+    rows = np.flatnonzero(fin[:, joints_l + joints_r].all(axis=1))
+    flip = np.zeros(T, dtype=bool)
+    if rows.size < 2:
+        return flip
+    a, b = world[rows][:, joints_l], world[rows][:, joints_r]
+
+    def norm(x):
+        return np.linalg.norm(x, axis=-1).sum(axis=-1)
+
+    same = norm(a[1:] - a[:-1]) + norm(b[1:] - b[:-1])
+    cross = norm(a[1:] - b[:-1]) + norm(b[1:] - a[:-1])
+    n = rows.size
+    cost = np.array([0.0, penalty])
+    back = np.zeros((n, 2), dtype=np.int8)
+    for i in range(1, n):
+        c0 = (cost[0] + same[i - 1], cost[1] + cross[i - 1])
+        c1 = (cost[0] + cross[i - 1], cost[1] + same[i - 1])
+        back[i] = (int(c0[1] < c0[0]), int(c1[1] < c1[0]))
+        cost = np.array([min(c0), min(c1) + penalty])
+    state = np.zeros(n, dtype=np.int8)
+    state[-1] = int(cost[1] < cost[0])
+    for i in range(n - 1, 0, -1):
+        state[i - 1] = back[i, state[i]]
+    flip[rows[state == 1]] = True
+    return flip
+
+
+def _jump(world: np.ndarray) -> float:
+    """Total movement between consecutive frames, all joints (NaN steps ignored)."""
+    return float(np.nansum(np.linalg.norm(np.diff(world, axis=0), axis=-1)))
+
+
+def check_bad(times: np.ndarray, world: np.ndarray, medians: dict,
+              cfg: CleanConfig = CleanConfig()) -> dict:
+    """Run the bad-joint checks. Returns {"bone", "spike", "ceiling", "bad"} (T, 33) masks."""
+    bone = bone_check(world, None, cfg, medians=medians)
+    ceiling = ceiling_check(times, world, cfg)
+    spike = spike_check(times, world, cfg, known_bad=ceiling)
+    return {"bone": bone, "spike": spike, "ceiling": ceiling, "bad": bone | spike | ceiling}
+
+
+def repair_swaps(times: np.ndarray, world: np.ndarray, cfg: CleanConfig = CleanConfig(),
+                 medians: dict | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """Flip back whole-chain or whole-body left/right swaps, judged by the bad-joint checks.
+
+    For each group (whole body, then both arm chains shoulder..hand, then both leg chains
+    hip..foot) a Viterbi pass proposes runs of frames to flip. A run is accepted only if, after
+    flipping, its frames have FEWER bad joints (bone + spike + ceiling checks, evaluated with a
+    few frames of context) than before. Partial swaps (e.g. only the wrists) are never applied.
 
     Returns (repaired world, swapped (T, n_pairs) bool).
     """
+    times = np.asarray(times, dtype=float)
     out = np.array(world, dtype=float, copy=True)
     T = out.shape[0]
     swapped = np.zeros((T, len(LR_PAIRS)), dtype=bool)
-    fin = _finite(out)
-    for k, (l, r) in enumerate(LR_PAIRS):
-        rows = np.flatnonzero(fin[:, l] & fin[:, r])
-        if rows.size < 2:
-            continue
-        a, b = out[rows, l], out[rows, r]
-        # step[s_prev, s_cur, i]: jump from frame i-1 (state s_prev) to frame i (state s_cur)
-        same = np.linalg.norm(a[1:] - a[:-1], axis=-1) + np.linalg.norm(b[1:] - b[:-1], axis=-1)
-        cross = np.linalg.norm(a[1:] - b[:-1], axis=-1) + np.linalg.norm(b[1:] - a[:-1], axis=-1)
-        n = rows.size
-        cost = np.array([0.0, cfg.swap_penalty])
-        back = np.zeros((n, 2), dtype=np.int8)
-        for i in range(1, n):
-            # to state 0: from 0 (same) or from 1 (cross); to state 1: from 0 (cross) or 1 (same)
-            c0 = (cost[0] + same[i - 1], cost[1] + cross[i - 1])
-            c1 = (cost[0] + cross[i - 1], cost[1] + same[i - 1])
-            back[i] = (int(c0[1] < c0[0]), int(c1[1] < c1[0]))
-            cost = np.array([min(c0), min(c1) + cfg.swap_penalty])
-        state = np.zeros(n, dtype=np.int8)
-        state[-1] = int(cost[1] < cost[0])
-        for i in range(n - 1, 0, -1):
-            state[i - 1] = back[i, state[i]]
-        sw_rows = rows[state == 1]
-        out[sw_rows, l], out[sw_rows, r] = world[sw_rows, r], world[sw_rows, l]
-        swapped[sw_rows, k] = True
+    if medians is None:
+        medians = bone_medians(out, None, cfg)
+    ctx = cfg.spike_max_len + 2
+    for name, pair_ks in SWAP_GROUPS:
+        flip = _group_viterbi(out, pair_ks, cfg.swap_penalty * len(pair_ks))
+        # A run proposed for the whole body may really be only the arms or only the legs:
+        # try each and keep the one with the fewest bad joints (ties: smallest total jump).
+        options = [BODY_PAIRS, ARM_PAIRS, LEG_PAIRS] if name == "body" else [pair_ks]
+        for s0, e0 in _runs(flip):
+            lo, hi = max(0, s0 - ctx), min(T, e0 + ctx)
+            run = slice(s0 - lo, e0 - lo)
+            before = check_bad(times[lo:hi], out[lo:hi], medians, cfg)["bad"][run].sum()
+            best = None
+            for ks in options:
+                cand = _swap_pairs(out[lo:hi], np.arange(s0 - lo, e0 - lo), ks)
+                after = check_bad(times[lo:hi], cand, medians, cfg)["bad"][run].sum()
+                key = (after, _jump(cand))
+                if best is None or key < best[0]:
+                    best = (key, ks, cand)
+            if best[0][0] < before:
+                out[lo:hi] = best[2]
+                swapped[s0:e0, best[1]] ^= True
     return out, swapped
 
 
@@ -87,10 +163,10 @@ def apply_pair_swaps(vis: np.ndarray, swapped: np.ndarray) -> np.ndarray:
 # --- b. Sanity check ----------------------------------------------------------------------
 
 
-def bone_medians(world: np.ndarray, vis: np.ndarray, cfg: CleanConfig = CleanConfig()) -> dict:
+def bone_medians(world: np.ndarray, vis: np.ndarray | None, cfg: CleanConfig = CleanConfig()) -> dict:
     """Median length of each bone over frames where both ends are finite and visible."""
     fin = _finite(world)
-    good = fin & (vis >= cfg.good_vis)
+    good = fin if vis is None else fin & (vis >= cfg.good_vis)
     med = {}
     for a, b in SANITY_BONES:
         rows = good[:, a] & good[:, b]
@@ -99,18 +175,60 @@ def bone_medians(world: np.ndarray, vis: np.ndarray, cfg: CleanConfig = CleanCon
     return med
 
 
-def bone_check(world: np.ndarray, vis: np.ndarray, cfg: CleanConfig = CleanConfig()) -> np.ndarray:
-    """(T, 33) bool: joint touches a bone more than bone_tolerance off its median length."""
+def bone_check(world: np.ndarray, vis: np.ndarray | None, cfg: CleanConfig = CleanConfig(),
+               medians: dict | None = None) -> np.ndarray:
+    """(T, 33) bool: joints blamed for a bone more than bone_tolerance LONGER than its median.
+
+    Too-short bones are never flagged: MediaPipe underestimates depth, so a limb pointing at
+    the camera comes out short in 3D (on Maps, 3D length fell to 0.4-0.7x when the on-screen
+    length was under 0.4x).
+
+    Only the wrong end is blamed. An end whose OTHER sanity bones are fine is kept, so:
+      - one end fine, the other not -> flag the other (e.g. upper arm and forearm both long ->
+        the elbow, not the shoulder or wrist);
+      - both ends fine -> flag the distal end of a limb bone (stretched forearm -> wrist), or
+        both ends of a torso bone;
+      - neither end fine -> flag both.
+    """
     fin = _finite(world)
-    bad = np.zeros(fin.shape, dtype=bool)
-    for (a, b), m in bone_medians(world, vis, cfg).items():
+    T, J = fin.shape
+    bad = np.zeros((T, J), dtype=bool)
+    if medians is None:
+        medians = bone_medians(world, vis, cfg)
+    long_ = {}
+    for (a, b), m in medians.items():
         if m <= 1e-6:
             continue
         rows = fin[:, a] & fin[:, b]
-        length = np.linalg.norm(world[:, a] - world[:, b], axis=-1)
-        off = rows & (np.abs(np.where(rows, length, m) / m - 1.0) > cfg.bone_tolerance)
-        bad[off, a] = True
-        bad[off, b] = True
+        length = np.linalg.norm(np.where(rows[:, None], world[:, a] - world[:, b], 0.0), axis=-1)
+        long_[(a, b)] = rows & (length > m * (1.0 + cfg.bone_tolerance))
+
+    def others_bad(j, bone):
+        out = np.zeros(T, dtype=bool)
+        for other, lg in long_.items():
+            if other != bone and j in other:
+                out |= lg
+        return out
+
+    for bone, lg in long_.items():
+        if not lg.any():
+            continue
+        a, b = bone
+        a_ok, b_ok = ~others_bad(a, bone), ~others_bad(b, bone)
+        both_ok = lg & a_ok & b_ok
+        neither = lg & ~a_ok & ~b_ok
+        flag_a = (lg & b_ok & ~a_ok) | neither
+        flag_b = (lg & a_ok & ~b_ok) | neither
+        distal = DISTAL.get(bone)
+        if distal is None:
+            flag_a |= both_ok
+            flag_b |= both_ok
+        elif distal == a:
+            flag_a |= both_ok
+        else:
+            flag_b |= both_ok
+        bad[flag_a, a] = True
+        bad[flag_b, b] = True
     return bad
 
 
@@ -265,14 +383,25 @@ def fill_gaps(times: np.ndarray, world: np.ndarray, vis: np.ndarray, bad: np.nda
 
 def clean_track(times: np.ndarray, world: np.ndarray, vis: np.ndarray,
                 cfg: CleanConfig = CleanConfig()) -> CleanResult:
-    """Steps a-d. Input should already be mirrored."""
+    """Checks -> swap repair (judged by the checks) -> checks again -> gap filling. Input mirrored."""
     times = np.asarray(times, dtype=float)
+    world = np.asarray(world, dtype=float)
     vis = np.nan_to_num(np.asarray(vis, dtype=float), nan=0.0)
-    no_pose = ~_finite(np.asarray(world, dtype=float)).any(axis=1)
+    no_pose_frames = ~_finite(world).any(axis=1)
 
-    world, swapped = repair_swaps(world, cfg)
+    medians = bone_medians(world, vis, cfg)
+    world, swapped = repair_swaps(times, world, cfg, medians)
     vis = apply_pair_swaps(vis, swapped)
-    bad = bone_check(world, vis, cfg) | speed_check(times, world, cfg)
+    checks = check_bad(times, world, medians, cfg)
+    bad = checks["bad"]
+    fin = _finite(world)
+    checks["low_vis"] = fin & (vis < cfg.good_vis)
+    checks["no_pose"] = ~fin
+    sw_j = np.zeros_like(bad)
+    for k, (l, r) in enumerate(LR_PAIRS):
+        sw_j[:, l] |= swapped[:, k]
+        sw_j[:, r] |= swapped[:, k]
+    checks["swapped"] = sw_j
     world, vis, filled, usable = fill_gaps(times, world, vis, bad, cfg)
 
     stats = {
@@ -280,11 +409,15 @@ def clean_track(times: np.ndarray, world: np.ndarray, vis: np.ndarray,
         "swapped_pairs": int(swapped.sum()),
         "bad_joints": int(bad.sum()),
         "bad_frames": int(bad.any(axis=1).sum()),
+        "bone_bad": int(checks["bone"].sum()),
+        "spike_bad": int(checks["spike"].sum()),
+        "ceiling_bad": int(checks["ceiling"].sum()),
+        "low_vis_joints": int(checks["low_vis"].sum()),
         "filled_joints": int(filled.sum()),
         "filled_frames": int(filled.any(axis=1).sum()),
-        "no_pose_frames": int(no_pose.sum()),
+        "no_pose_frames": int(no_pose_frames.sum()),
     }
-    return CleanResult(world, vis, filled, usable, stats)
+    return CleanResult(world, vis, filled, usable, stats, checks)
 
 
 # --- Smoothing ----------------------------------------------------------------------------

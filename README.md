@@ -56,7 +56,9 @@ cd backend
 # 2. Optional: see who is detected, pick a crop or coach number (writes data/pick/<id>.jpg)
 .\.venv\Scripts\python -m mapper.extract ..\data\videos\good-feeling.mp4 --pick
 # 3. Extract the mirrored, cleaned coach track -> data/maps/<id>.poses.json
-.\.venv\Scripts\python -m mapper.extract ..\data\videos\good-feeling.mp4 [--crop x,y,w,h] [--coach N] [--fps 15] [--model full]
+.\.venv\Scripts\python -m mapper.extract ..\data\videos\good-feeling.mp4 [--crop x,y,w,h] [--coach N] [--fps 15] [--model full] [--save-raw]
+# 4. Per-joint cleaning report (needs --save-raw once: data/maps/<id>.raw.npz). Re-runs the cleaning, no MediaPipe.
+.\.venv\Scripts\python -m mapper.report good-feeling [--min-fill 0.5]
 ```
 
 ## Data layout (gitignored)

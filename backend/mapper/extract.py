@@ -3,6 +3,7 @@
     cd backend
     .\\.venv\\Scripts\\python -m mapper.extract "..\\data\\videos\\<song_id>.mp4"
     # options: --fps 15  --model heavy|full  --crop x,y,w,h|none  --pick  --coach N  --song-id <id>
+    #          --save-raw   (also write data/maps/<song_id>.raw.npz for `python -m mapper.report`)
 
 --pick saves data/pick/<song_id>.jpg: the first frame with people, each boxed and numbered
 (1 = the automatic choice), and prints their pixel boxes for --crop. Then --coach N starts on
@@ -26,8 +27,8 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config, overrides
-from .clean import CleanConfig, clean_track, smooth_track
+from . import config, overrides, rawtrack
+from .clean import CleanConfig, CleanResult, clean_track, smooth_track
 from .coach import CoachTracker, Person, person_from_landmarks, rank_people
 from .landmarks import N
 from .mirror import mirror
@@ -60,11 +61,18 @@ def parse_crop(s: str | None) -> tuple[int, int, int, int] | None:
     return tuple(parts)  # type: ignore[return-value]
 
 
+def clean_raw(times: np.ndarray, world: np.ndarray, vis: np.ndarray,
+              cfg: CleanConfig = CleanConfig()) -> CleanResult:
+    """Raw (unmirrored) coach track -> mirrored + cleaned. The one place the coach is mirrored;
+    mapper.report calls this too, so it sees exactly what the map gets."""
+    world_m, vis_m = mirror(world, vis)
+    return clean_track(times, world_m, vis_m, cfg)
+
+
 def build_frames(times: np.ndarray, world: np.ndarray, vis: np.ndarray, fps: float,
                  cfg: CleanConfig = CleanConfig()) -> tuple[list[dict], dict]:
     """Raw (unmirrored) coach track -> mirrored, cleaned, smoothed map frames + clean stats."""
-    world_m, vis_m = mirror(world, vis)
-    cleaned = clean_track(times, world_m, vis_m, cfg)
+    cleaned = clean_raw(times, world, vis, cfg)
     smooth = smooth_track(cleaned.world, cleaned.usable, fps, cfg)
     frames = [
         {
@@ -170,7 +178,8 @@ def pick(video: Path, song_id: str, crop, model: str, target_fps: Fraction) -> i
     return 1
 
 
-def extract(video: Path, song_id: str, crop, model: str, target_fps: Fraction, coach_rank: int = 0) -> dict:
+def extract(video: Path, song_id: str, crop, model: str, target_fps: Fraction, coach_rank: int = 0,
+            raw_out: Path | None = None) -> dict:
     import cv2
 
     cap = cv2.VideoCapture(str(video))
@@ -213,6 +222,12 @@ def extract(video: Path, song_id: str, crop, model: str, target_fps: Fraction, c
     duration = max(duration, times[-1])
     tracker.finish(duration)
 
+    if raw_out is not None:
+        rawtrack.save_raw(raw_out, np.array(times), np.array(worlds), np.array(viss),
+                          {"song_id": song_id, "video_file": video.name, "model": model,
+                           "crop": list(crop) if crop else None, "fps_sampled": float(target_fps),
+                           "duration_s": duration})
+        print(f"  saved raw track {raw_out}")
     frames, stats = build_frames(np.array(times), np.array(worlds), np.array(viss), float(target_fps))
     wall = time.perf_counter() - start
     for a, b in tracker.gaps:
@@ -246,6 +261,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--pick", action="store_true", help="save the first frame with people numbered, then exit")
     ap.add_argument("--coach", type=int, default=1, help="start on person N from --pick (default 1 = auto)")
     ap.add_argument("--out", type=Path)
+    ap.add_argument("--save-raw", action="store_true",
+                    help="also save the raw track to data/maps/<song_id>.raw.npz (for mapper.report)")
     args = ap.parse_args(argv)
 
     song_id = args.song_id or args.video.stem
@@ -261,7 +278,8 @@ def main(argv: list[str] | None = None) -> int:
         target = as_fraction(args.fps)
         if args.pick:
             return pick(args.video, song_id, crop, args.model, target)
-        data = extract(args.video, song_id, crop, args.model, target, args.coach - 1)
+        raw_out = rawtrack.raw_path(song_id) if args.save_raw else None
+        data = extract(args.video, song_id, crop, args.model, target, args.coach - 1, raw_out)
     except (FileNotFoundError, ValueError) as e:
         print(f"extract failed: {e}", file=sys.stderr)
         return 1

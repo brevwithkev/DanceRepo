@@ -62,7 +62,7 @@ def test_five_frame_swap_is_repaired():
     times, world, vis = track()
     bad = world.copy()
     bad[20:25] = [swap_all(f) for f in world[20:25]]
-    fixed, swapped = repair_swaps(bad)
+    fixed, swapped = repair_swaps(times, bad)
     assert np.allclose(fixed, world)
     assert swapped[20:25].all()
     assert not swapped[:20].any() and not swapped[25:].any()
@@ -78,14 +78,14 @@ def test_one_garbage_frame_does_not_flip_the_rest_of_the_song():
     times, world, vis = track(T=90)
     bad = world.copy()
     bad[30] = -world[30] * 0.7  # garbage: everything inverted through the hip centre
-    _, swapped = repair_swaps(bad)
+    _, swapped = repair_swaps(times, bad)
     assert not swapped[31:].any()
     assert swapped.sum() <= len(swapped[30])  # at most the garbage frame itself
 
 
 def test_swap_repair_ignores_normal_motion():
     times, world, vis = track()
-    _, swapped = repair_swaps(world)
+    _, swapped = repair_swaps(times, world)
     assert not swapped.any()
 
 
@@ -179,7 +179,8 @@ def test_ceiling_flags_impossible_step_only():
     assert not cc[20 + int(np.ceil(0.7 * FPS)) + 1:, I["left_wrist"]].any()
 
 
-def test_stretched_forearm_marks_both_ends_bad_and_fills():
+def test_stretched_forearm_flags_only_the_wrist_and_fills():
+    """Changed from 'marks both ends': the elbow's upper arm is fine, so only the wrist is blamed."""
     times, world, vis = track()
     e, w = I["right_elbow"], I["right_wrist"]
     bad = world.copy()
@@ -188,12 +189,87 @@ def test_stretched_forearm_marks_both_ends_bad_and_fills():
         bad[t, w] = bad[t, e] + d * 1.6
         bad[t, [I["right_pinky"], I["right_index"], I["right_thumb"]]] += d * 0.6
     flags = bone_check(bad, vis)
-    assert flags[40:44, e].all() and flags[40:44, w].all()
-    assert not flags[:40].any() and not flags[44:].any()
+    assert flags[40:44, w].all()
+    assert not flags[:, e].any() and not flags[:, I["right_shoulder"]].any()
+    assert flags.sum() == 4  # nothing else
     res = clean_track(times, bad, vis)
-    assert res.filled[40:44, w].all()
+    assert res.filled[40:44, w].all() and not res.filled[:, e].any()
     assert np.allclose(res.vis[40:44, w], 0.4)
     assert np.abs(res.world[40:44, w] - world[40:44, w]).max() < 0.05
+
+
+def test_misplaced_elbow_flags_only_the_elbow():
+    """Upper arm AND forearm too long: the shared joint (elbow) is wrong, not shoulder or wrist."""
+    times, world, vis = track()
+    e = I["left_elbow"]
+    bad = world.copy()
+    bad[40:43, e] += [0.0, 0.25, 0.0]  # elbow pushed 25 cm off the arm line
+    flags = bone_check(bad, vis)
+    assert flags[40:43, e].all()
+    assert flags.sum() == 3
+
+
+def test_foreshortened_arm_is_not_flagged():
+    """Arm pointing at the camera: short on screen AND short in 3D (depth underestimated)."""
+    times, world, vis = track()
+    sh, e, w = I["right_shoulder"], I["right_elbow"], I["right_wrist"]
+    fs = world.copy()
+    for t in range(30, 45):
+        for j, k in ((e, 0.35), (w, 0.3)):  # x/y collapse towards the shoulder, little depth
+            d = world[t, j] - world[t, sh]
+            fs[t, j] = world[t, sh] + [d[0] * k, d[1] * k, -0.05]
+        for j in (I["right_pinky"], I["right_index"], I["right_thumb"]):
+            fs[t, j] = fs[t, w] + (world[t, j] - world[t, w]) * 0.3
+    # sanity: the 3D upper arm and forearm really are much shorter than normal
+    assert np.linalg.norm(fs[35, e] - fs[35, sh]) < 0.5 * np.linalg.norm(world[35, e] - world[35, sh])
+    assert not bone_check(fs, vis).any()
+    res = clean_track(times, fs, vis)
+    assert not res.checks["bone"].any()
+    assert not res.filled[30:45, [e, w]].any()
+
+
+def test_single_wrist_swap_is_rejected():
+    """Only the wrists swap sides: not a whole chain, so it is never 'repaired' by swapping."""
+    times, world, vis = track()
+    l, r = I["left_wrist"], I["right_wrist"]
+    bad = world.copy()
+    bad[30:32, [l, r]] = world[30:32, [r, l]]
+    fixed, swapped = repair_swaps(times, bad)
+    assert not swapped.any()
+    assert np.allclose(fixed, bad)
+    res = clean_track(times, bad, vis)
+    assert res.stats["swap_frames"] == 0
+    assert res.checks["bad"][30:32, [l, r]].all()  # caught as bad joints instead
+    assert res.filled[30:32, [l, r]].all()
+
+
+def test_whole_arm_swap_is_repaired():
+    times, world, vis = track()
+    arm = [I[f"{s}_{j}"] for j in ("shoulder", "elbow", "wrist", "pinky", "index", "thumb") for s in ("left",)]
+    other = [I[n.replace("left", "right")] for n in [NAMES[j] for j in arm]]
+    bad = world.copy()
+    bad[30:33, arm + other] = world[30:33, other + arm]
+    fixed, swapped = repair_swaps(times, bad)
+    assert np.allclose(fixed, world)
+    assert swapped[30:33].sum() == 3 * 6 and not swapped[:30].any() and not swapped[33:].any()
+    res = clean_track(times, bad, vis)
+    assert res.stats["swap_frames"] == 3 and res.stats["bad_joints"] == 0
+
+
+def test_swap_is_only_applied_when_it_reduces_bad_joints(monkeypatch):
+    """The Viterbi pass proposes the whole-arm flip, but if the checks see no bad joints either
+    way (no improvement), the flip must not be applied."""
+    import mapper.clean as clean
+    times, world, vis = track()
+    arm = [I[f"left_{j}"] for j in ("shoulder", "elbow", "wrist", "pinky", "index", "thumb")]
+    other = [I[NAMES[j].replace("left", "right")] for j in arm]
+    bad = world.copy()
+    bad[30:33, arm + other] = world[30:33, other + arm]
+    assert clean._group_viterbi(bad, clean.ARM_PAIRS, 0.18)[30:33].all()  # it IS proposed
+    zero = lambda t, w, m, cfg=None: {k: np.zeros(w.shape[:2], dtype=bool) for k in ("bone", "spike", "ceiling", "bad")}
+    monkeypatch.setattr(clean, "check_bad", zero)
+    _, swapped = clean.repair_swaps(times, bad)
+    assert not swapped.any()
 
 
 def test_long_gap_is_not_invented():

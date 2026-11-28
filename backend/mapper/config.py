@@ -22,6 +22,18 @@ DEFAULT_FPS = 30.0  # used only when ffprobe cannot read the source frame rate
 SAMPLE_FPS = 15.0
 POSE_HEIGHT = 720  # sampled frames taller than this are downscaled before pose
 NUM_POSES = 3
+# Scene-cut detection (tells the coach tracker the coach may have jumped; see TrackConfig).
+CUT_SIZE = (64, 36)  # sampled frames are shrunk to this (grayscale) for cut detection
+# Mean absolute grayscale difference (0-255) between consecutive 15 fps samples that counts as a
+# cut. Good Feeling 215-235 s real cuts/zooms: 12-25. It cannot be told apart from effects by this
+# measure (The Greatest's PERFECT-popup + coach flashes reach 11-19, Maps' moving backgrounds give
+# 600+ samples over 12), so a cut only lets the tracker re-pick when nobody is within the hip-jump
+# limits; a false cut then changes nothing.
+CUT_DIFF = 12.0
+# --tracker: "new" = single-person rule + re-pick on scene cuts (default); "old" = before them,
+# kept only so mapper.compare_detect can compare.
+TRACKERS = ("new", "old")
+TEST_DIR = DATA_DIR / "test"  # --from/--to extractions go here, never over data/maps
 
 
 @dataclass(frozen=True)
@@ -36,6 +48,17 @@ class TrackConfig:
     max_hip_jump: float = 0.3
     # Lost for longer than this: re-acquire by largest + most central.
     reacquire_after_s: float = 0.5
+    # Exactly one detected person of plausible coach size: accept them however far the hip moved
+    # (camera cuts and zooms). Plausible = box at least single_min_height frame heights tall and
+    # within single_size_ratio of the last match's height (on-screen pictograms are ~0.1-0.15).
+    single_person_any_jump: bool = True
+    single_min_height: float = 0.2
+    single_size_ratio: float = 2.5
+    # ...but only in a solo scene: no second plausible-size person seen for this long. Otherwise a
+    # backup dancer would be taken whenever the coach is missed for a moment.
+    single_solo_s: float = 2.0
+    # After a detected scene cut, if nobody is within the jump limits, re-pick by size + centre.
+    repick_on_cut: bool = True
 
 
 @dataclass(frozen=True)
@@ -50,6 +73,12 @@ class CleanConfig:
     # Motion check. Real dance moves reach 8-9 m/s at the wrist, so speed alone is only a hard
     # ceiling for impossible values; wrong poses are caught by the spike test instead.
     max_joint_speed: float = 15.0  # m/s in hip-centred world coords: hard ceiling
+    # After an impossible step, at most this many samples are blamed before a consistent run
+    # (ceiling_confirm samples, plausible bones, below the ceiling between them) may start fresh.
+    # Before: everything stayed bad until the joint came back or max_fill_s passed, so one rough
+    # frame after a camera cut held up to 0.7 s of good frames bad.
+    ceiling_max_run: int = 3
+    ceiling_confirm: int = 3
     spike_max_len: int = 2  # samples: a spike is 1-2 samples that jump away and come back
     # 0.25 m, not less: at 15 fps a real 130 ms arm accent (~0.2 m out and back, 3 m/s) looks like a
     # 1-sample spike. On the Good Feeling clip, 0.15 m flagged 10 such high-visibility left-wrist samples.

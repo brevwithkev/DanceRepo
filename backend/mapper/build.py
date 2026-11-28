@@ -92,7 +92,7 @@ def _poses(video: Path, song_id: str, crop, model: str, fps: float, coach: int, 
     """Run extract (saving the raw track), or with reuse re-clean a still-valid raw track."""
     raw_out = rawtrack.raw_path(song_id, maps_dir)
     want = {"model": model, "crop": list(crop) if crop else None, "fps_sampled": float(as_fraction(fps)),
-            **_video_stamp(video)}
+            "tracker": "new", **_video_stamp(video)}
     if reuse and raw_out.exists():
         times, world, vis, meta = rawtrack.load_raw(raw_out)
         stale = [k for k, v in want.items() if meta.get(k) != v]
@@ -102,7 +102,9 @@ def _poses(video: Path, song_id: str, crop, model: str, fps: float, coach: int, 
             return poses_dict(song_id, video.name, model, crop, meta["fps_sampled"], meta["duration_s"],
                               frames, stats, [tuple(g) for g in meta.get("coach_gaps", [])])
         print(f"raw track is stale ({', '.join(stale) or 'no image landmarks'}): re-extracting")
-    return extract(video, song_id, crop, model, as_fraction(fps), coach - 1, raw_out, _video_stamp(video))
+    # "tracker" marks raw tracks made before the single-person / scene-cut rules as stale
+    return extract(video, song_id, crop, model, as_fraction(fps), coach - 1, raw_out,
+                   {**_video_stamp(video), "tracker": "new"})
 
 
 def count_check(label: str, found: int, expected: int | None,

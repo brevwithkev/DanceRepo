@@ -6,6 +6,9 @@ every beat and a click mixed into the audio on every beat (so sync errors are au
     # options: --raw  (draw the uncleaned MediaPipe track instead, to compare)
     #          --from S --to S  (render only part, e.g. 20 s at the start, middle and end)
     #          --height 720  --out <path>
+    #          --track <raw.npz>  (draw a test track from `mapper.extract --from/--to`, e.g.
+    #                              data/test/<song_id>.<tracker>.<from>-<to>.raw.npz; beats and moves
+    #                              still come from the map. Writes data/debug/<song_id>.<tracker>.<from>-<to>.mp4)
 
 Needs data/maps/<song_id>.json and the raw track data/maps/<song_id>.raw.npz from mapper.build.
 Writes data/debug/<song_id>[.raw][.<from>-<to>].mp4.
@@ -199,14 +202,14 @@ def draw_overlay(frame, t: float, p: np.ndarray, st: np.ndarray, m: dict | None,
 
 
 def render(song_id: str, raw_mode: bool = False, t_from: float = 0.0, t_to: float | None = None,
-           height: int = 720, out: Path | None = None) -> Path:
+           height: int = 720, out: Path | None = None, track: Path | None = None) -> Path:
     import cv2
 
     from .extract import as_fraction
     from .normalize import _tool
 
     map_file = config.MAPS_DIR / f"{song_id}.json"
-    raw_file = rawtrack.raw_path(song_id)
+    raw_file = Path(track) if track else rawtrack.raw_path(song_id)
     if not map_file.exists():
         raise FileNotFoundError(f"missing {map_file}; run mapper.build first")
     if not raw_file.exists():
@@ -217,7 +220,7 @@ def render(song_id: str, raw_mode: bool = False, t_from: float = 0.0, t_to: floa
     if img is None:
         raise ValueError(f"{raw_file} has no image landmarks (saved before Phase 2B): "
                          f"rebuild without --reuse")
-    if len(times) != len(m["frames"]):
+    if track is None and len(times) != len(m["frames"]):
         raise ValueError(f"raw track ({len(times)} samples) does not match the map "
                          f"({len(m['frames'])} frames): rebuild the map")
     if raw_mode:
@@ -244,7 +247,8 @@ def render(song_id: str, raw_mode: bool = False, t_from: float = 0.0, t_to: floa
     moves = m["moves"]
     starts = [mv["start"] for mv in moves]
     region = m.get("mapper", {}).get("popups")
-    suffix = (".raw" if raw_mode else "") + (f".{t_from:g}-{t_to:g}" if (t_from or t_to is not None) else "")
+    mode = f".{meta['tracker']}" if track and meta.get("tracker") else ""
+    suffix = mode + (".raw" if raw_mode else "") + (f".{t_from:g}-{t_to:g}" if (t_from or t_to is not None) else "")
     out = out or config.DEBUG_DIR / f"{song_id}{suffix}.mp4"
     out.parent.mkdir(parents=True, exist_ok=True)
 
@@ -308,9 +312,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--to", dest="t_to", type=float, help="end, song seconds")
     ap.add_argument("--height", type=int, default=720)
     ap.add_argument("--out", type=Path)
+    ap.add_argument("--track", type=Path, help="raw track to draw instead of data/maps/<song_id>.raw.npz")
     a = ap.parse_args(argv)
     try:
-        render(a.song_id, a.raw, a.t_from, a.t_to, a.height, a.out)
+        render(a.song_id, a.raw, a.t_from, a.t_to, a.height, a.out, a.track)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as e:  # OSError: ffmpeg pipe
         print(f"debug_video failed: {e}", file=sys.stderr)
         return 1

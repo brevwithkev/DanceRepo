@@ -88,3 +88,100 @@ def test_tracker_finish_logs_trailing_gap():
     tr.update(0.1, [])
     tr.finish(2.0)
     assert tr.gaps == [(0.0, 2.0)]
+
+
+# --- single-person rule and scene cuts ----------------------------------------------------
+
+from mapper.config import TrackConfig  # noqa: E402
+
+OLD = TrackConfig(single_person_any_jump=False, repick_on_cut=False)
+DT = 1 / 15
+
+
+def test_single_person_accepted_after_a_big_jump():
+    before, after = box(0.3, 0.5, 0.2, 0.7), box(0.65, 0.45, 0.3, 0.95)  # camera cut: moved + zoomed
+    tr = CoachTracker()
+    assert tr.update(0.0, [before]) == 0
+    assert tr.update(DT, [after]) == 0
+    assert tr.single_jumps == 1 and tr.last_hip == after.hip
+    old = CoachTracker(cfg=OLD)
+    old.update(0.0, [before])
+    assert old.update(DT, [after]) is None  # the old tracker reports the coach lost
+
+
+def test_single_person_rule_ignores_implausible_sizes():
+    tr = CoachTracker()
+    tr.update(0.0, [box(0.3, 0.5, 0.2, 0.7)])
+    pictogram = box(0.9, 0.85, 0.04, 0.12)  # on-screen pictogram: far too small
+    assert tr.update(DT, [pictogram]) is None
+    giant = box(0.5, 0.5, 0.2, 0.7)
+    tr2 = CoachTracker()
+    tr2.update(0.0, [box(0.3, 0.5, 0.06, 0.22)])  # coach small (wide shot)
+    assert tr2.update(DT, [box(0.8, 0.5, 0.3, 0.98)]) is None  # > 2.5x the last height
+
+
+def test_single_plausible_person_among_tiny_ones_is_accepted():
+    tr = CoachTracker()
+    tr.update(0.0, [box(0.3, 0.5, 0.2, 0.7)])
+    coach, pictogram = box(0.7, 0.45, 0.3, 0.9), box(0.9, 0.85, 0.04, 0.12)
+    assert tr.update(DT, [pictogram, coach]) == 1
+
+
+def test_jump_limits_still_choose_between_several_people():
+    tr = CoachTracker()
+    tr.update(0.0, [box(0.3, 0.5, 0.2, 0.7)])
+    far_a, far_b = box(0.8, 0.5, 0.2, 0.7), box(0.05, 0.5, 0.2, 0.7)
+    assert tr.update(DT, [far_a, far_b]) is None  # two plausible people, both too far: no guess
+    near = box(0.33, 0.5, 0.2, 0.7)
+    assert tr.update(2 * DT, [far_a, near]) == 1
+
+
+def test_scene_cut_repicks_when_nobody_is_near():
+    tr = CoachTracker()
+    tr.update(0.0, [box(0.3, 0.5, 0.2, 0.7)])
+    backup, coach = box(0.1, 0.55, 0.15, 0.55), box(0.6, 0.45, 0.3, 0.95)
+    tr.scene_cut()
+    assert tr.update(DT, [backup, coach]) == 1  # largest + most central
+    assert tr.cut_repicks == 1 and not tr.cut_pending
+    # the cut is used up: next sample is back to normal gating
+    assert tr.update(2 * DT, [box(0.95, 0.5, 0.3, 0.95), box(0.05, 0.5, 0.3, 0.95)]) is None
+
+
+def test_false_scene_cut_keeps_the_nearby_coach():
+    """A flash or popup can look like a cut. If the coach is still where they were, keep them,
+    even when someone else is bigger and more central."""
+    tr = CoachTracker()
+    coach = box(0.25, 0.5, 0.18, 0.6)
+    tr.update(0.0, [coach])
+    bigger_central = box(0.5, 0.5, 0.3, 0.9)
+    tr.scene_cut()
+    assert tr.update(DT, [bigger_central, box(0.26, 0.5, 0.18, 0.6)]) == 1
+    assert tr.cut_repicks == 0 and not tr.cut_pending
+
+
+def test_scene_cut_waits_for_people_and_old_config_ignores_it():
+    tr = CoachTracker()
+    tr.update(0.0, [box(0.3, 0.5, 0.2, 0.7)])
+    tr.scene_cut()
+    assert tr.update(DT, []) is None and tr.cut_pending
+    two = [box(0.95, 0.5, 0.2, 0.7), box(0.7, 0.5, 0.25, 0.8)]  # both beyond the jump limits
+    assert tr.update(2 * DT, two) == 1
+    old = CoachTracker(cfg=OLD)
+    old.update(0.0, [box(0.3, 0.5, 0.2, 0.7)])
+    old.scene_cut()
+    assert not old.cut_pending and old.update(DT, two) is None
+
+
+def test_single_person_rule_waits_for_a_solo_scene():
+    """Coach + backup seen together, then only the (far) backup: not taken, as before.
+    After single_solo_s with only one plausible person around, a jump is accepted again."""
+    tr = CoachTracker()
+    coach, backup = box(0.5, 0.5, 0.22, 0.75), box(0.85, 0.5, 0.18, 0.6)
+    tr.update(0.0, [coach, backup])
+    assert tr.update(DT, [backup]) is None
+    t = 0.0
+    for k in range(40):  # 2.7 s of the coach alone
+        t = (2 + k) * DT
+        assert tr.update(t, [box(0.5, 0.5, 0.22, 0.75)]) == 0
+    assert tr.update(t + DT, [box(0.15, 0.45, 0.3, 0.95)]) == 0  # cut: coach jumped
+    assert tr.single_jumps == 1

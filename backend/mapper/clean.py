@@ -106,7 +106,7 @@ def check_bad(times: np.ndarray, world: np.ndarray, medians: dict,
               cfg: CleanConfig = CleanConfig()) -> dict:
     """Run the bad-joint checks. Returns {"bone", "spike", "ceiling", "bad"} (T, 33) masks."""
     bone = bone_check(world, None, cfg, medians=medians)
-    ceiling = ceiling_check(times, world, cfg)
+    ceiling = ceiling_check(times, world, cfg, bone_bad=bone)
     spike = spike_check(times, world, cfg, known_bad=ceiling)
     return {"bone": bone, "spike": spike, "ceiling": ceiling, "bad": bone | spike | ceiling}
 
@@ -287,42 +287,64 @@ def spike_check(times: np.ndarray, world: np.ndarray, cfg: CleanConfig = CleanCo
     return bad
 
 
-def ceiling_check(times: np.ndarray, world: np.ndarray, cfg: CleanConfig = CleanConfig()) -> np.ndarray:
+def _new_run(times: np.ndarray, p: np.ndarray, ok: np.ndarray, k: int, n: int, speed: float) -> bool:
+    """Samples k..k+n-1 of one joint (p (T, 3)) are all `ok` and every step between them is
+    below `speed`: they can start a new good run."""
+    if k + n > len(p) or not ok[k:k + n].all():
+        return False
+    steps = np.linalg.norm(np.diff(p[k:k + n], axis=0), axis=-1)
+    return bool((steps <= speed * np.diff(times[k:k + n]) + 1e-9).all())
+
+
+def ceiling_check(times: np.ndarray, world: np.ndarray, cfg: CleanConfig = CleanConfig(),
+                  bone_bad: np.ndarray | None = None) -> np.ndarray:
     """(T, 33) bool: impossible values, a step faster than max_joint_speed (hard ceiling).
 
-    An impossible step from the previous sample starts an excursion. Samples stay bad until the
-    joint is back near its last good position (closer to it than to the excursion), or until
-    max_fill_s has passed, after which the new position is accepted.
+    An impossible step from the previous sample starts an excursion, and its first sample is bad.
+    The excursion ends (and that sample is good again) when the joint is
+      - back near its last good position (closer to it than to the excursion), or
+      - after at most ceiling_max_run bad samples, at a sample that starts a consistent run:
+        it and the next ceiling_confirm - 1 samples are present, not blamed by the bone check
+        (`bone_bad`), and move slower than max_joint_speed between each other. So one rough
+        frame (e.g. right after a camera cut) is blamed by itself instead of holding the good
+        frames after it bad, or
+      - max_fill_s after the last good sample: the new position is accepted.
+    A garbage stretch that keeps jumping (or has implausible bones) stays bad as before.
     """
+    times = np.asarray(times, dtype=float)
     T, J = world.shape[:2]
     bad = np.zeros((T, J), dtype=bool)
     fin = _finite(world)
+    plausible = fin if bone_bad is None else fin & ~bone_bad
     for j in range(J):
-        anchor = anchor_t = prev = prev_t = None
-        excursion = False
-        for t in range(T):
-            if not fin[t, j]:
-                continue
-            p, now = world[t, j], times[t]
+        idx = np.flatnonzero(fin[:, j])  # only present samples take part
+        p, ts, ok = world[idx, j], times[idx], plausible[idx, j]
+        anchor = anchor_t = None
+        excursion, run = False, 0
+        for k in range(len(idx)):
+            now = ts[k]
             if anchor is None:
-                anchor, anchor_t, prev, prev_t = p, now, p, now
+                anchor, anchor_t = p[k], now
                 continue
+            prev, prev_t = p[k - 1], ts[k - 1]
             accept = True
             if excursion:
-                d_anchor = np.linalg.norm(p - anchor)
-                back = d_anchor <= cfg.max_joint_speed * (now - prev_t) or d_anchor < np.linalg.norm(p - prev)
-                if back or now - anchor_t > cfg.max_fill_s:
+                d_anchor = np.linalg.norm(p[k] - anchor)
+                back = d_anchor <= cfg.max_joint_speed * (now - prev_t) or d_anchor < np.linalg.norm(p[k] - prev)
+                fresh = run <= cfg.ceiling_max_run and _new_run(ts, p, ok, k, cfg.ceiling_confirm,
+                                                                 cfg.max_joint_speed)
+                if back or fresh or now - anchor_t > cfg.max_fill_s:
                     excursion = False
                 else:
                     accept = False
-            elif np.linalg.norm(p - prev) > cfg.max_joint_speed * (now - prev_t):
-                excursion = True
+            elif np.linalg.norm(p[k] - prev) > cfg.max_joint_speed * (now - prev_t):
+                excursion, run = True, 0
                 accept = False
             if accept:
-                anchor, anchor_t = p, now
+                anchor, anchor_t = p[k], now
             else:
-                bad[t, j] = True
-            prev, prev_t = p, now
+                bad[idx[k], j] = True
+                run += 1
     return bad
 
 

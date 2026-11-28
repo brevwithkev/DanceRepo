@@ -179,6 +179,72 @@ def test_ceiling_flags_impossible_step_only():
     assert not cc[20 + int(np.ceil(0.7 * FPS)) + 1:, I["left_wrist"]].any()
 
 
+def test_ceiling_blames_one_rough_frame_not_the_good_frames_after_it():
+    """Camera cut: one rough sample, then the joint is consistently somewhere new (1.2 m away,
+    too far to count as 'back'). Only the rough sample is bad; the next ones start a new run."""
+    times, world, vis = track()
+    w = I["left_wrist"]
+    bad = world.copy()
+    bad[20, w] += [2.0, 0.0, 0.0]
+    bad[21:, w] += [1.2, 0.0, 0.0]
+    cc = ceiling_check(times, bad)
+    assert np.flatnonzero(cc[:, w]).tolist() == [20]
+    assert cc.sum() == 1
+
+
+def test_ceiling_blames_a_short_rough_run_only():
+    times, world, vis = track()
+    w = I["left_wrist"]
+    bad = world.copy()
+    bad[20, w] += [2.0, 0.0, 0.0]
+    bad[21, w] += [2.5, 1.0, 0.0]  # two rough samples, far from the good positions
+    bad[22:, w] += [1.2, 0.0, 0.0]
+    assert np.flatnonzero(ceiling_check(times, bad)[:, w]).tolist() == [20, 21]
+
+
+def test_ceiling_still_flags_a_long_garbage_stretch():
+    times, world, vis = track()
+    w = I["left_wrist"]
+    bad = world.copy()
+    for k, t in enumerate(range(20, 36)):  # 16 samples, 2-3.5 m away, jumping 1.5 m each sample
+        bad[t, w] += [3.5 if k % 2 else 2.0, 0.0, 0.0]
+    cc = ceiling_check(times, bad)
+    limit = 20 + int(np.floor(0.7 * FPS))  # held bad up to max_fill_s after the last good sample
+    assert cc[20:limit, w].all()
+    assert not cc[:20].any()
+
+
+def test_ceiling_new_run_needs_plausible_bones():
+    """Consistent after the jump, but the bone check blames those samples (stretched arm):
+    no fresh start, held bad as before."""
+    times, world, vis = track()
+    w = I["left_wrist"]
+    bad = world.copy()
+    bad[20:, w] += [1.2, 0.0, 0.0]
+    bone_bad = np.zeros(bad.shape[:2], dtype=bool)
+    bone_bad[20:, w] = True
+    cc = ceiling_check(times, bad, bone_bad=bone_bad)
+    assert cc[20:20 + int(np.floor(0.7 * FPS)), w].all()
+    assert np.flatnonzero(ceiling_check(times, bad)[:, w]).tolist() == [20]  # without bone info
+
+
+def test_clean_track_one_rough_frame_after_a_gap():
+    """The pattern the new coach tracker creates at a cut: no pose, one rough pose, then good
+    poses of the coach in a new position. Only the rough frame's moved joints are bad."""
+    times, world, vis = track()
+    w = I["left_wrist"]
+    world = world.copy()
+    world[18:20] = np.nan
+    vis[18:20] = 0.0
+    world[20, w] += [2.0, 0.0, 0.0]
+    for j in (I["left_wrist"], I["left_pinky"], I["left_index"], I["left_thumb"], I["left_elbow"]):
+        world[21:, j] += [0.0, -0.9, 0.0]  # the arm is now raised: a different, valid pose
+    world[21:, I["left_elbow"]] -= [0.0, -0.45, 0.0]
+    res = clean_track(times, world, vis)
+    assert not res.checks["ceiling"][22:].any()
+    assert res.checks["bad"][20, w]
+
+
 def test_stretched_forearm_flags_only_the_wrist_and_fills():
     """Changed from 'marks both ends': the elbow's upper arm is fine, so only the wrist is blamed."""
     times, world, vis = track()

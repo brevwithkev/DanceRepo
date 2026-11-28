@@ -1,0 +1,74 @@
+.camera-page {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-width: 1280px;
+  margin: 0 auto;
+}
+
+.camera-controls {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.camera-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  overflow: hidden;
+}
+
+.camera-stage video,
+.camera-stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Selfie view. Display only: landmarks themselves are never mirrored. */
+.camera-stage .mirrored {
+  transform: scaleX(-1);
+}
+
+.camera-hud {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font: 14px/1.4 ui-monospace, monospace;
+  border-radius: 4px;
+}
+
+.camera-warning,
+.camera-status {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.5rem 1.25rem;
+  border-radius: 6px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.camera-warning {
+  bottom: 1.5rem;
+  font-size: 2rem;
+  background: rgba(220, 38, 38, 0.85);
+}
+
+.camera-status {
+  top: 45%;
+  font-size: 1.25rem;
+  background: rgba(0, 0, 0, 0.7);
+}
+
+.camera-status.error {
+  background: rgba(220, 38, 38, 0.9);
+}

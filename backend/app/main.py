@@ -2,6 +2,8 @@
 
 from fastapi import APIRouter, FastAPI
 
+from . import settings
+
 app = FastAPI(title="Just Dance Clone API")
 api = APIRouter(prefix="/api")
 
@@ -11,4 +13,5 @@ def health() -> dict:
     return {"ok": True}
 
 
+api.include_router(settings.router)
 app.include_router(api)

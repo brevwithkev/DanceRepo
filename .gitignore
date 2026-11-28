@@ -1,0 +1,28 @@
+# Personal media, maps and recordings: never committed
+/data/
+# MediaPipe models and browser assets: fetched by scripts/fetch_models.py
+/models/
+/frontend/public/mediapipe/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+*.sqlite3
+*.db
+
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+*.local
+
+# Editors / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.log

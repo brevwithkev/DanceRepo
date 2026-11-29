@@ -1,0 +1,164 @@
+.play-page {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  color: #fff;
+  overflow: hidden;
+  font-family: system-ui, sans-serif;
+}
+
+/* The coach fills the screen; the webcam sits small in a corner. */
+.coach-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+
+.cam-pip {
+  position: absolute;
+  right: 1rem;
+  bottom: 1rem;
+  width: min(24vw, 360px);
+  aspect-ratio: 16 / 9;
+  background: #111;
+  border: 2px solid rgba(255, 255, 255, 0.5);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.cam-pip video,
+.cam-pip canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Selfie view. Display only: landmarks themselves are never mirrored. */
+.cam-pip .mirrored {
+  transform: scaleX(-1);
+}
+
+.play-hud {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  padding: 0.35rem 0.6rem;
+  background: rgba(0, 0, 0, 0.6);
+  font: 14px/1.4 ui-monospace, monospace;
+  border-radius: 4px;
+}
+
+.score-bar {
+  position: absolute;
+  top: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(50vw, 640px);
+  height: 1.6rem;
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.score-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #a855f7, #ec4899);
+  transition: width 0.3s ease-out;
+}
+
+.score-value {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  text-shadow: 0 1px 2px #000;
+}
+
+.rating-popup {
+  position: absolute;
+  top: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: clamp(2.5rem, 7vw, 5.5rem);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-shadow: 0 3px 10px rgba(0, 0, 0, 0.8);
+  animation: rating-pop 600ms ease-out forwards;
+  pointer-events: none;
+}
+
+@keyframes rating-pop {
+  0% { transform: translateX(-50%) scale(0.6); opacity: 0; }
+  15% { transform: translateX(-50%) scale(1.1); opacity: 1; }
+  30% { transform: translateX(-50%) scale(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.rating-PERFECT { color: #facc15; }
+.rating-SUPER { color: #4ade80; }
+.rating-GOOD { color: #38bdf8; }
+.rating-OK { color: #c4b5fd; }
+.rating-X { color: #f87171; }
+
+.play-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 1rem;
+  text-align: center;
+  background: rgba(0, 0, 0, 0.65);
+  font-size: 1.15rem;
+}
+
+.play-overlay a { color: #93c5fd; }
+.play-overlay .big { font-size: 2rem; font-weight: 700; }
+.play-overlay .muted, .muted { opacity: 0.7; }
+.play-overlay.countdown { font-size: 10rem; font-weight: 900; background: rgba(0, 0, 0, 0.35); }
+.play-overlay.error p, .error-text { color: #fca5a5; }
+
+.play-overlay.results {
+  justify-content: flex-start;
+  overflow-y: auto;
+  background: rgba(0, 0, 0, 0.88);
+  padding-top: 2rem;
+}
+
+.results .total { font-size: 4rem; font-weight: 900; margin: 0; }
+.results .total .muted { font-size: 1.5rem; }
+
+.rating-counts {
+  display: flex;
+  gap: 1.25rem;
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0;
+  font-size: 1.3rem;
+}
+
+.results h2 { margin: 1rem 0 0.25rem; font-size: 1.2rem; }
+
+.worst { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.worst td { padding: 0.2rem 0.8rem; text-align: left; }
+
+.latency-suggestion {
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #facc15;
+  border-radius: 6px;
+  max-width: 36rem;
+}
+
+.results button, .play-overlay button { font-size: 1rem; padding: 0.4rem 0.9rem; cursor: pointer; }
+.results .actions { margin-top: 1.25rem; }

@@ -169,7 +169,9 @@ export function scoreMove(
   const playerEnergy = motionEnergy(coachT, best.samples, cfg)
   let motionFactor = 1
   if (coachEnergy > cfg.minCoachEnergy) {
-    const ratio = Math.min(playerEnergy, coachEnergy) / Math.max(playerEnergy, coachEnergy)
+    const p = Math.max(0, playerEnergy - cfg.motionNoiseFloor)
+    const c = Math.max(0, coachEnergy - cfg.motionNoiseFloor)
+    const ratio = Math.max(p, c) > 0 ? Math.min(p, c) / Math.max(p, c) : 1
     motionFactor = cfg.motionA + cfg.motionB * ratio
   }
   const timing = timingFactor(best.lagMs, cfg)

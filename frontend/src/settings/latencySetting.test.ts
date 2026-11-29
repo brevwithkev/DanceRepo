@@ -6,6 +6,7 @@ import {
   readCachedCalibration,
   readCachedLatency,
   saveCalibration,
+  saveLatency,
 } from './latencySetting'
 
 function memoryStorage(init: Record<string, string> = {}) {
@@ -96,5 +97,25 @@ describe('readCachedLatency', () => {
   it('ignores garbage and missing storage', () => {
     expect(readCachedLatency(memoryStorage({ [LATENCY_STORAGE_KEY]: 'abc' }))).toBeNull()
     expect(readCachedLatency(undefined)).toBeNull()
+  })
+})
+
+describe('saveLatency', () => {
+  it('PUTs only latency_ms (rounded) and caches it; the audio output latency is untouched', async () => {
+    const storage = memoryStorage({ [OUTPUT_LATENCY_STORAGE_KEY]: '41' })
+    const f = fakeFetch(echoPut)
+    await expect(saveLatency(storage, 287.4, f.impl)).resolves.toBe(287)
+    expect(f.calls.map((c) => [c.url, c.init?.method, JSON.parse(String(c.init!.body))])).toEqual([
+      ['/api/settings/latency_ms', 'PUT', { value: 287 }],
+    ])
+    expect(storage.data.get(LATENCY_STORAGE_KEY)).toBe('287')
+    expect(storage.data.get(OUTPUT_LATENCY_STORAGE_KEY)).toBe('41')
+  })
+
+  it('caches nothing when the backend rejects it', async () => {
+    const storage = memoryStorage({ [LATENCY_STORAGE_KEY]: '200' })
+    const f = fakeFetch(() => json({ detail: 'bad' }, 422))
+    await expect(saveLatency(storage, 5000, f.impl)).rejects.toThrow()
+    expect(storage.data.get(LATENCY_STORAGE_KEY)).toBe('200')
   })
 })

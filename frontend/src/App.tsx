@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { fetchHealth } from './api'
 import CalibratePage from './pages/CalibratePage'
 import CameraPage from './pages/CameraPage'
+import PlayPage from './pages/PlayPage'
 
 type Status = 'checking' | 'ok' | 'down'
 
@@ -28,13 +29,32 @@ function Home() {
           <a href="/calibrate">Latency calibration</a>
         </li>
       </ul>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          const id = String(new FormData(e.currentTarget).get('song') ?? '').trim()
+          if (id) window.location.href = `/play/${encodeURIComponent(id)}`
+        }}
+      >
+        <label>
+          Play song <input name="song" placeholder="good-feeling" required pattern="[a-z0-9][a-z0-9\-]*" />
+        </label>{' '}
+        <button type="submit">Play</button>
+      </form>
     </main>
   )
 }
 
 // Minimal path routing; Vite's dev server falls back to index.html for unknown paths.
 function App() {
-  switch (window.location.pathname.replace(/\/+$/, '')) {
+  const path = window.location.pathname.replace(/\/+$/, '')
+  const play = /^\/play\/([a-z0-9][a-z0-9-]*)$/.exec(path)
+  if (play) {
+    // ?model=full switches the pose model (lite by default).
+    const model = new URLSearchParams(window.location.search).get('model') === 'full' ? 'full' : 'lite'
+    return <PlayPage songId={play[1]} model={model} />
+  }
+  switch (path) {
     case '/camera':
       return <CameraPage />
     case '/calibrate':

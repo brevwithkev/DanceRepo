@@ -32,3 +32,32 @@ export async function putSetting<T>(key: string, value: T, fetchImpl: typeof fet
   if (!res.ok) throw new Error(`PUT setting ${key} failed: HTTP ${res.status}`)
   return ((await res.json()) as { value: T }).value
 }
+
+/** A song map as the mapper writes it (schema_version 1). Only the fields the frontend uses. */
+export interface SongMap {
+  schema_version: number
+  song_id: string
+  title: string
+  artist: string | null
+  duration_s: number
+  mirrored: boolean
+  frames: { t: number; world: number[][]; vis: number[] }[]
+  moves: { id: number; start: number; end: number; excluded?: boolean }[]
+}
+
+export const SUPPORTED_MAP_SCHEMA = 1
+
+export const songMapUrl = (songId: string) => apiUrl(`songs/${encodeURIComponent(songId)}/map`)
+export const songVideoUrl = (songId: string) => apiUrl(`songs/${encodeURIComponent(songId)}/video`)
+
+/** GET /api/songs/:id/map. Throws on HTTP errors and on a schema_version this code doesn't know. */
+export async function fetchSongMap(songId: string, fetchImpl: typeof fetch = fetch): Promise<SongMap> {
+  const res = await fetchImpl(songMapUrl(songId))
+  if (res.status === 404) throw new Error(`No map for song "${songId}". Build it with mapper.build first.`)
+  if (!res.ok) throw new Error(`GET map failed: HTTP ${res.status}`)
+  const map = (await res.json()) as SongMap
+  if (map.schema_version !== SUPPORTED_MAP_SCHEMA)
+    throw new Error(`Map schema_version ${map.schema_version} is not supported (expected ${SUPPORTED_MAP_SCHEMA})`)
+  if (!Array.isArray(map.frames) || !Array.isArray(map.moves) || map.moves.length === 0) throw new Error('Map has no frames or moves')
+  return map
+}

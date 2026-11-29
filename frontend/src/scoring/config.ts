@@ -47,6 +47,10 @@ export const SCORING_CONFIG = {
 
   /** facesCamera: false when shoulder width in x / torso length is below this (side-on)... */
   minShoulderWidthRatio: 0.35,
+  /** ...or the nose is less than this far (x torso length) in front of the shoulder midpoint
+   * (toward the camera, -z). Real recordings: about 0.35-0.45 in front facing the camera, 0.3-0.45
+   * behind with the back turned. MediaPipe keeps nose visibility near 1 even then. */
+  minNoseForwardRatio: 0.1,
   /** ...or nose visibility is below this (facing away). */
   minNoseVisibility: 0.5,
 
@@ -69,7 +73,11 @@ export const SCORING_CONFIG = {
   motionWindowS: 0.2,
   /** Motion term, applied only when the coach moves (energy in rad/s above this). */
   minCoachEnergy: 0.5,
-  /** final = pose x timing x (motionA + motionB x min(player, coach energy) / max(...)).
+  /** MediaPipe jitter on a still real pose measures 0.07-0.22 rad/s (lite model). This is
+   * subtracted from both energies before their ratio, so holding still counts as ~0 motion. */
+  motionNoiseFloor: 0.3,
+  /** final = pose x timing x (motionA + motionB x min(p, c) / max(p, c)), with p and c the player
+   * and coach energies minus motionNoiseFloor (at least 0).
    * motionA < 0.4: standing still through a moving section can't reach OK. */
   motionA: 0.35,
   motionB: 0.65,
@@ -82,6 +90,18 @@ export const SCORING_CONFIG = {
   /** Share of a move's points each rating earns. */
   ratingValues: { X: 0, OK: 0.3, GOOD: 0.6, SUPER: 0.8, PERFECT: 1.0 } satisfies Record<Rating, number>,
   maxTotalScore: 13333,
+
+  /** Live play: a move is scored once song time passes its end + latencyMs + this + one player
+   * frame, so the player frames that match its last coach frames have arrived. */
+  liveScoreExtraDelayMs: 150,
+  /** Player frame interval assumed until measured (s); then an average of the measured intervals. */
+  defaultPlayerFrameS: 1 / 30,
+
+  /** Latency suggestion after a song (never applied automatically): the median best lag of the
+   * moves rated at least latencySuggestionMinRating, if there are at least this many. It is
+   * suggested only when the median is outside timingToleranceMs. */
+  latencySuggestionMinMoves: 20,
+  latencySuggestionMinRating: 'GOOD' as Rating,
 }
 
 export type ScoringConfig = typeof SCORING_CONFIG

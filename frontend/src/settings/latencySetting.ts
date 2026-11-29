@@ -87,3 +87,13 @@ export async function saveCalibration(
   cache(storage, stored)
   return stored
 }
+
+/**
+ * Saves only latency_ms (the results screen's "Use this as my latency"), backend first, then
+ * caches what the backend stored. The audio output latency is left as calibrated.
+ */
+export async function saveLatency(storage: KV | undefined, latencyMs: number, fetchImpl: typeof fetch = fetch): Promise<number> {
+  const stored = await putSetting<number>(LATENCY_KEY, Math.round(latencyMs), fetchImpl)
+  writeNumber(storage, LATENCY_STORAGE_KEY, stored)
+  return stored
+}

@@ -70,7 +70,8 @@ function mid(a: Landmark, b: Landmark): Landmark {
 
 /**
  * False when the dancer is side-on (shoulder width in x small relative to torso length) or
- * facing away (nose barely visible). Then MediaPipe often mixes up left and right.
+ * facing away (nose behind the shoulders, or barely visible). Then MediaPipe often mixes up
+ * left and right.
  */
 export function facesCamera(lms: readonly Landmark[], cfg = SCORING_CONFIG): boolean {
   const shoulderMid = mid(lms[L_SHOULDER], lms[R_SHOULDER])
@@ -78,6 +79,8 @@ export function facesCamera(lms: readonly Landmark[], cfg = SCORING_CONFIG): boo
   const torso = Math.hypot(shoulderMid.x - hipMid.x, shoulderMid.y - hipMid.y, shoulderMid.z - hipMid.z)
   const width = Math.abs(lms[L_SHOULDER].x - lms[R_SHOULDER].x)
   if (torso < 1e-6 || width / torso < cfg.minShoulderWidthRatio) return false
+  // Back turned: the nose is behind the shoulders (z grows away from the camera).
+  if ((shoulderMid.z - lms[NOSE].z) / torso < cfg.minNoseForwardRatio) return false
   return visOf(lms[NOSE]) >= cfg.minNoseVisibility
 }
 

@@ -1,7 +1,7 @@
 // Score one move: one lag for the whole move, a timing penalty for that lag, and a motion term.
 
 import { compareFrame } from './compare'
-import { SCORING_CONFIG, SEGMENTS } from './config'
+import { SCORING_CONFIG, SEGMENTS, type Segment } from './config'
 import { angleBetween, featuresAt, type FeatureFrame, type PoseFeatures } from './features'
 
 export interface Move {
@@ -25,7 +25,12 @@ export interface MoveScore {
   scorableFraction: number
   playerEnergy: number
   coachEnergy: number
+  /** Mean angle error (degrees) per segment over the scorable frames at the best lag, as compared
+   * (after any left/right swap). null where the segment never had weight. Diagnostics only. */
+  segmentErrorDeg: Record<Segment, number | null>
 }
+
+export type SegmentErrors = Record<Segment, number | null>
 
 interface LagEval {
   lagMs: number
@@ -35,6 +40,7 @@ interface LagEval {
   meanScore: number
   scorable: number
   samples: (PoseFeatures | null)[]
+  segmentErrorDeg: SegmentErrors
 }
 
 /** Timing factor for the remaining lag: 1 within tolerance, linear down to the floor at the search limit. */
@@ -82,6 +88,8 @@ function evalLag(player: readonly FeatureFrame[], coach: readonly FeatureFrame[]
   let err = 0
   let score = 0
   let scorable = 0
+  const segSum = SEGMENTS.map(() => 0)
+  const segN = SEGMENTS.map(() => 0)
   const samples = coach.map((c) => {
     const p = featuresAt(player, c.t + lagMs / 1000, cfg.maxPlayerGapS)
     if (!p) return null
@@ -90,6 +98,11 @@ function evalLag(player: readonly FeatureFrame[], coach: readonly FeatureFrame[]
       err += fs.errorDeg
       score += fs.score
       scorable++
+      fs.segmentErrorDeg.forEach((e, i) => {
+        if (e === null) return
+        segSum[i] += e
+        segN[i]++
+      })
     }
     return p
   })
@@ -101,6 +114,7 @@ function evalLag(player: readonly FeatureFrame[], coach: readonly FeatureFrame[]
     meanScore: scorable ? score / scorable : 0,
     scorable,
     samples,
+    segmentErrorDeg: Object.fromEntries(SEGMENTS.map((s, i) => [s, segN[i] ? segSum[i] / segN[i] : null])) as SegmentErrors,
   }
 }
 
@@ -114,6 +128,7 @@ const UNSCORABLE = (coachEnergy = 0): MoveScore => ({
   scorableFraction: 0,
   playerEnergy: 0,
   coachEnergy,
+  segmentErrorDeg: Object.fromEntries(SEGMENTS.map((s) => [s, null])) as SegmentErrors,
 })
 
 /**
@@ -186,5 +201,6 @@ export function scoreMove(
     scorableFraction: best.scorable / coach.length,
     playerEnergy,
     coachEnergy,
+    segmentErrorDeg: best.segmentErrorDeg,
   }
 }

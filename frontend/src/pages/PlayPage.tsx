@@ -5,12 +5,27 @@
 // song time through the latest anchor (SongClock). Never frame counts. Moves are scored by
 // LiveScorer (src/scoring) once song time passes end + latency + 150 ms + one frame.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fetchSongMap, songVideoUrl, type SongMap } from '../api'
+import { fetchSongMap, savePlay, songVideoUrl, type SongMap } from '../api'
+import { buildPlaySave, playSaveFileName, type PlaySave } from '../play/playSave'
 import { SongClock, formatSongTime } from '../play/songClock'
 import { drawSkeleton } from '../pose/drawSkeleton'
 import { RateMeter } from '../pose/frameStats'
 import { PoseTracker, modelName, type PoseModel, type PoseResult } from '../pose/poseTracker'
 import { SCORING_CONFIG, type Rating } from '../scoring/config'
+import {
+  COUNTDOWN_MEASURE_S,
+  POSTURE_SEGMENTS,
+  coachPosture,
+  mapFrameLandmarks,
+  postureStat,
+  segmentTilts,
+  tiltReport,
+  type Breakdown,
+  type Posture,
+  type PostureOffset,
+  type Tilt,
+  type TiltReport,
+} from '../scoring/diagnostics'
 import { coachFeatureFrames, poseFeatures, type FeatureFrame } from '../scoring/features'
 import { LiveScorer, RATINGS, type MoveResult, type PlayResults } from '../scoring/liveScorer'
 import { loadCalibration, saveLatency } from '../settings/latencySetting'
@@ -54,6 +69,12 @@ export default function PlayPage({ songId, model = 'lite' }: { songId: string; m
   const coachFramesRef = useRef<FeatureFrame[]>([])
   const lastMediaTimeRef = useRef(0)
   const endedAtRef = useRef<number | null>(null)
+  // Posture diagnostics: the coach's (from the map), the player's during the countdown and song.
+  const coachPostureRef = useRef<{ standing: Posture; song: Posture } | null>(null)
+  const countdownTiltsRef = useRef<{ perfMs: number; tilts: Partial<Record<string, Tilt>> }[]>([])
+  const countdownPostureRef = useRef<Posture>(postureStat([]))
+  const countdownFramesRef = useRef(0)
+  const songTiltsRef = useRef<Partial<Record<string, Tilt>>[]>([])
 
   const [phase, setPhaseState] = useState<Phase>('loading')
   const [map, setMap] = useState<SongMap | null>(null)
@@ -67,6 +88,8 @@ export default function PlayPage({ songId, model = 'lite' }: { songId: string; m
   const [popup, setPopup] = useState<{ rating: Rating; key: number } | null>(null)
   const [results, setResults] = useState<PlayResults | null>(null)
   const [savedLatency, setSavedLatency] = useState<number | null>(null)
+  const [save, setSave] = useState<PlaySave | null>(null)
+  const [savedFile, setSavedFile] = useState<string | null>(null)
 
   const setPhase = useCallback((p: Phase) => {
     phaseRef.current = p
@@ -88,6 +111,7 @@ export default function PlayPage({ songId, model = 'lite' }: { songId: string; m
       .then((m) => {
         if (cancelled) return
         coachFramesRef.current = coachFeatureFrames(m.frames)
+        coachPostureRef.current = coachPosture(mapFrameLandmarks(m.frames))
         setMap(m)
       })
       .catch((e: unknown) => !cancelled && fail(e instanceof Error ? e.message : String(e)))
@@ -134,9 +158,15 @@ export default function PlayPage({ songId, model = 'lite' }: { songId: string; m
       rate.add(r.frameTimeMs)
       const scorer = scorerRef.current
       const p = phaseRef.current
-      if (!scorer || !r.worldLandmarks || (p !== 'playing' && p !== 'finishing')) return
+      if (!r.worldLandmarks) return
+      if (p === 'countdown') {
+        countdownTiltsRef.current.push({ perfMs: r.frameTimeMs, tilts: segmentTilts(r.worldLandmarks) })
+        return
+      }
+      if (!scorer || (p !== 'playing' && p !== 'finishing')) return
       const t = clock.songTime(r.frameTimeMs)
-      if (t !== null) scorer.addPlayerFrame(t, poseFeatures(r.worldLandmarks))
+      if (t === null) return
+      if (scorer.addPlayerFrame(t, poseFeatures(r.worldLandmarks))) songTiltsRef.current.push(segmentTilts(r.worldLandmarks))
     }
     const tracker = new PoseTracker(video, { model, onResult, onError: (e) => console.error('Pose detection failed', e) })
     let cancelled = false
@@ -186,11 +216,25 @@ export default function PlayPage({ songId, model = 'lite' }: { songId: string; m
     const scorer = scorerRef.current!
     scorer.flush(clock.songTime(performance.now()) ?? coachRef.current?.duration ?? 0).forEach(logMove)
     const r = scorer.results()
-    console.log('[play] results', r)
+    const tilt = tiltReport(countdownPostureRef.current, postureStat(songTiltsRef.current), coachPostureRef.current!)
+    const s = buildPlaySave({
+      songId,
+      title: map?.title ?? songId,
+      model: modelName(model),
+      mapSchemaVersion: map?.schema_version ?? 0,
+      results: r,
+      tilt,
+      countdownFrames: countdownFramesRef.current,
+    })
+    console.log('[play] results', s)
     setRunning(r.total)
     setResults(r)
+    setSave(s)
     setPhase('results')
-  }, [clock, setPhase])
+    savePlay(s)
+      .then(setSavedFile)
+      .catch((e: unknown) => setError(`Could not save the results to data/plays: ${e instanceof Error ? e.message : String(e)}`))
+  }, [clock, setPhase, songId, map, model])
 
   // Scoring loop: settle due moves, show popups, finish after the song.
   useEffect(() => {
@@ -237,6 +281,8 @@ export default function PlayPage({ songId, model = 'lite' }: { songId: string; m
 
   const start = useCallback(() => {
     if (phaseRef.current !== 'ready' || !map) return
+    countdownTiltsRef.current = []
+    songTiltsRef.current = []
     setPhase('countdown')
     let n = 3
     setCountdown(n)
@@ -247,6 +293,11 @@ export default function PlayPage({ songId, model = 'lite' }: { songId: string; m
         setTimeout(step, 1000)
         return
       }
+      // Standing posture: the end of the countdown only (the start is walking into place).
+      const since = performance.now() - COUNTDOWN_MEASURE_S * 1000
+      const inWindow = countdownTiltsRef.current.filter((c) => c.perfMs >= since)
+      countdownFramesRef.current = inWindow.length
+      countdownPostureRef.current = postureStat(inWindow.map((c) => c.tilts))
       const video = coachRef.current!
       scorerRef.current = new LiveScorer(coachFramesRef.current, map.moves, latencyMs ?? 0)
       clock.clear()
@@ -390,7 +441,15 @@ export default function PlayPage({ songId, model = 'lite' }: { songId: string; m
         </div>
       )}
       {phase === 'results' && results && map && (
-        <Results results={results} title={map.title} savedLatency={savedLatency} onUseLatency={useSuggestedLatency} error={error} />
+        <Results
+          results={results}
+          title={map.title}
+          savedLatency={savedLatency}
+          onUseLatency={useSuggestedLatency}
+          error={error}
+          save={save}
+          savedFile={savedFile}
+        />
       )}
     </main>
   )
@@ -402,8 +461,10 @@ function Results(props: {
   savedLatency: number | null
   onUseLatency: (ms: number) => void
   error: string | null
+  save: PlaySave | null
+  savedFile: string | null
 }) {
-  const { results: r, savedLatency } = props
+  const { results: r, savedLatency, save } = props
   const s = r.latencySuggestion
   return (
     <div className="play-overlay results" data-testid="results">
@@ -459,10 +520,140 @@ function Results(props: {
           )}
         </div>
       )}
+      <BreakdownPanel b={r.breakdown} />
+      {save && <TiltPanel t={save.tilt} />}
+
       {props.error && <p className="error-text">{props.error}</p>}
 
       <p className="actions">
-        <button onClick={() => window.location.reload()}>Play again</button> <a href="/">Home</a>
+        <button onClick={() => window.location.reload()}>Play again</button>{' '}
+        {save && <button onClick={() => downloadJson(save, playSaveFileName(save))}>Download results</button>}{' '}
+        <a href="/">Home</a>
+      </p>
+      {props.savedFile && <p className="muted">Saved to data/plays/{props.savedFile}</p>}
+    </div>
+  )
+}
+
+function downloadJson(data: unknown, name: string): void {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+const deg = (x: number | null | undefined) => (x == null ? '–' : `${x.toFixed(1)}°`)
+const signedDeg = (x: number | null | undefined) => (x == null ? '–' : `${x > 0 ? '+' : ''}${x.toFixed(1)}°`)
+
+function BreakdownPanel({ b }: { b: Breakdown }) {
+  if (b.moves === 0) return null
+  const pts = (x: number | null) => (x == null ? '–' : x.toFixed(1))
+  return (
+    <div className="diag" data-testid="breakdown">
+      <h2>Why points were lost ({b.moves} moves)</h2>
+      <table>
+        <tbody>
+          <tr>
+            <th>Mean angle error</th>
+            <td>arms {deg(b.groupErrorDeg.arms)}</td>
+            <td>legs {deg(b.groupErrorDeg.legs)}</td>
+            <td>torso {deg(b.groupErrorDeg.torso)}</td>
+          </tr>
+          <tr>
+            <th>Timing</th>
+            <td>factor {b.meanTimingFactor?.toFixed(2) ?? '–'}</td>
+            <td>
+              lag {b.meanLagMs == null ? '–' : `${b.meanLagMs > 0 ? '+' : ''}${Math.round(b.meanLagMs)} ms`}
+            </td>
+            <td>|lag| {b.meanAbsLagMs == null ? '–' : `${Math.round(b.meanAbsLagMs)} ms`}</td>
+          </tr>
+          <tr>
+            <th>Motion</th>
+            <td>factor {b.meanMotionFactor?.toFixed(2) ?? '–'}</td>
+            <td>pose score {b.meanPoseScore?.toFixed(1) ?? '–'}</td>
+            <td />
+          </tr>
+          <tr>
+            <th>Lost most to</th>
+            <td>pose {b.biggestLoss.pose}</td>
+            <td>timing {b.biggestLoss.timing}</td>
+            <td>
+              motion {b.biggestLoss.motion}
+              {b.biggestLoss.none > 0 && ` (nothing lost: ${b.biggestLoss.none})`}
+            </td>
+          </tr>
+          <tr>
+            <th>Points lost / move</th>
+            <td>pose {pts(b.meanPointsLost.pose)}</td>
+            <td>timing {pts(b.meanPointsLost.timing)}</td>
+            <td>motion {pts(b.meanPointsLost.motion)}</td>
+          </tr>
+        </tbody>
+      </table>
+      {b.unscorableMoves > 0 && <p className="muted">{b.unscorableMoves} moves unscorable (not visible) are not in these averages.</p>}
+    </div>
+  )
+}
+
+const SEG_LABEL: Record<(typeof POSTURE_SEGMENTS)[number], string> = {
+  torso: 'Torso',
+  leftThigh: 'L thigh',
+  rightThigh: 'R thigh',
+  leftShin: 'L shin',
+  rightShin: 'R shin',
+}
+
+function TiltPanel({ t }: { t: TiltReport }) {
+  const row = (name: string, p: Posture | PostureOffset, signed = false) => (
+    <tr>
+      <th>{name}</th>
+      {POSTURE_SEGMENTS.map((s) => {
+        const v = p[s]
+        const f = signed ? signedDeg : deg
+        return (
+          <td key={s}>
+            {v ? `${f(v.pitchDeg)} / ${f(v.rollDeg)}` : '–'}
+            {v && 'frames' in v ? <span className="muted"> ({v.frames})</span> : null}
+          </td>
+        )
+      })}
+    </tr>
+  )
+  const torso = (t.verdictFrom === 'countdown' ? t.countdownOffset : t.songOffset).torso
+  return (
+    <div className="diag" data-testid="tilt">
+      <h2>Lean from vertical: forward(+)/back pitch / sideways roll</h2>
+      <table>
+        <thead>
+          <tr>
+            <th />
+            {POSTURE_SEGMENTS.map((s) => (
+              <th key={s}>{SEG_LABEL[s]}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {row('You, countdown', t.countdown)}
+          {row('Coach, standing', t.coachStanding)}
+          {row('Offset', t.countdownOffset, true)}
+          {row('You, whole song', t.song)}
+          {row('Coach, whole song', t.coachSong)}
+          {row('Offset', t.songOffset, true)}
+        </tbody>
+      </table>
+      <p>
+        {t.verdictFrom === null
+          ? 'Not enough visible frames to measure your lean.'
+          : t.systematic
+            ? `Your torso leans ${signedDeg(torso!.pitchDeg)} forward / ${signedDeg(torso!.rollDeg)} sideways compared with the coach (${t.verdictFrom}). ` +
+              (t.looksLikeCameraTilt
+                ? 'Your thighs lean the same way: this looks like a tilted camera.'
+                : t.looksLikeCameraTilt === false
+                  ? 'Your thighs do not lean the same way, so this is not just a tilted camera.'
+                  : '')
+            : `No systematic lean: torso within ${signedDeg(torso!.pitchDeg)} / ${signedDeg(torso!.rollDeg)} of the coach (${t.verdictFrom}).`}
       </p>
     </div>
   )

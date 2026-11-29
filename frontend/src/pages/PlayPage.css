@@ -162,3 +162,12 @@
 
 .results button, .play-overlay button { font-size: 1rem; padding: 0.4rem 0.9rem; cursor: pointer; }
 .results .actions { margin-top: 1.25rem; }
+
+.diag {
+  margin-top: 1rem;
+  font-size: 0.95rem;
+  max-width: 60rem;
+}
+.diag table { border-collapse: collapse; font-variant-numeric: tabular-nums; margin: 0 auto; }
+.diag th, .diag td { padding: 0.15rem 0.6rem; text-align: left; }
+.diag th { font-weight: 600; opacity: 0.85; }

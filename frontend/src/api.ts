@@ -61,3 +61,14 @@ export async function fetchSongMap(songId: string, fetchImpl: typeof fetch = fet
   if (!Array.isArray(map.frames) || !Array.isArray(map.moves) || map.moves.length === 0) throw new Error('Map has no frames or moves')
   return map
 }
+
+/** POST /api/plays: stores a play's results JSON in data/plays/. Returns the stored file name. */
+export async function savePlay(save: { song_id: string }, fetchImpl: typeof fetch = fetch): Promise<string> {
+  const res = await fetchImpl(apiUrl('plays'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(save),
+  })
+  if (!res.ok) throw new Error(`POST play failed: HTTP ${res.status}`)
+  return ((await res.json()) as { file: string }).file
+}

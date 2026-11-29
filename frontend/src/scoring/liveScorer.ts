@@ -3,10 +3,11 @@
 // offline rescore can replay the same frames (each move's cutoffT says which frames it saw).
 
 import { SCORING_CONFIG, type Rating } from './config'
+import { breakdown, type Breakdown } from './diagnostics'
 import type { FeatureFrame, PoseFeatures } from './features'
 import { latencySuggestion, type LatencySuggestion } from './latencySuggestion'
 import { rate, totalScore } from './rating'
-import { scoreMove } from './scoreMove'
+import { scoreMove, type SegmentErrors } from './scoreMove'
 
 export interface MapMove {
   id: number
@@ -35,6 +36,11 @@ export interface MoveResult {
   poseScore: number | null
   timingFactor: number | null
   motionFactor: number | null
+  /** Motion energy (rad/s) of the player and coach over the move. */
+  playerEnergy: number | null
+  coachEnergy: number | null
+  /** Mean angle error (degrees) per segment at the best lag; null if not scored / never visible. */
+  segmentErrorDeg: SegmentErrors | null
 }
 
 export interface PlayResults {
@@ -48,6 +54,7 @@ export interface PlayResults {
   pausedMoves: number
   excludedMoves: number
   latencySuggestion: LatencySuggestion | null
+  breakdown: Breakdown
 }
 
 export const RATINGS: readonly Rating[] = ['PERFECT', 'SUPER', 'GOOD', 'OK', 'X']
@@ -84,6 +91,9 @@ export class LiveScorer {
         poseScore: null,
         timingFactor: null,
         motionFactor: null,
+        playerEnergy: null,
+        coachEnergy: null,
+        segmentErrorDeg: null,
       }))
   }
 
@@ -164,6 +174,9 @@ export class LiveScorer {
     m.poseScore = s.poseScore
     m.timingFactor = s.timingFactor
     m.motionFactor = s.motionFactor
+    m.playerEnergy = s.playerEnergy
+    m.coachEnergy = s.coachEnergy
+    m.segmentErrorDeg = s.segmentErrorDeg
   }
 
   private asRatings() {
@@ -197,6 +210,7 @@ export class LiveScorer {
         this.latencyMs,
         this.cfg,
       ),
+      breakdown: breakdown(this.moves),
     }
   }
 }

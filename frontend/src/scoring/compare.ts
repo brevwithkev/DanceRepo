@@ -12,6 +12,8 @@ export interface FrameScore {
   errorDeg: number
   /** True if the left/right-swapped coach matched better (only possible when someone faces away). */
   swapped: boolean
+  /** Angle error per segment in degrees (SEGMENTS order), null where the segment got no weight. */
+  segmentErrorDeg: (number | null)[]
 }
 
 /** Piecewise-linear y(x) through sorted points, flat beyond the first and last point. */
@@ -28,14 +30,16 @@ export function piecewiseLinear(x: number, points: ReadonlyArray<readonly [numbe
 function compareDirect(player: PoseFeatures, coach: PoseFeatures, cfg: typeof SCORING_CONFIG) {
   let err = 0
   let total = 0
-  SEGMENTS.forEach((s, i) => {
+  const segmentErrorDeg = SEGMENTS.map((s, i): number | null => {
     const v = Math.min(player.vis[i], coach.vis[i])
-    if (v < cfg.minSegmentVisibility) return
+    if (v < cfg.minSegmentVisibility) return null
     const w = cfg.segmentWeights[s] * v
-    err += w * angleBetween(player.dirs[i], coach.dirs[i])
+    const a = angleBetween(player.dirs[i], coach.dirs[i])
+    err += w * a
     total += w
+    return a * (180 / Math.PI)
   })
-  return { errorDeg: total > 0 ? (err / total) * (180 / Math.PI) : Infinity, totalWeight: total }
+  return { errorDeg: total > 0 ? (err / total) * (180 / Math.PI) : Infinity, totalWeight: total, segmentErrorDeg }
 }
 
 /**

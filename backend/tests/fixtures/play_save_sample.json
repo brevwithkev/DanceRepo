@@ -1,0 +1,600 @@
+{
+ "format": "jd-play-results",
+ "version": 1,
+ "song_id": "sample-song",
+ "title": "Sample Song",
+ "createdAt": "2026-11-28T20:31:05.000Z",
+ "model": "pose_landmarker_lite",
+ "mapSchemaVersion": 1,
+ "latencyMs": 150,
+ "results": {
+  "latencyMs": 150,
+  "total": 3333,
+  "counts": {
+   "PERFECT": 1,
+   "SUPER": 0,
+   "GOOD": 0,
+   "OK": 0,
+   "X": 3
+  },
+  "worst": [
+   {
+    "id": 6,
+    "start": 7,
+    "end": 8,
+    "status": "scored",
+    "score": 0,
+    "rating": "X",
+    "bestLagMs": null,
+    "unscorable": true,
+    "cutoffT": 7.167,
+    "settledAtT": 9,
+    "poseScore": 0,
+    "timingFactor": 0,
+    "motionFactor": 0,
+    "playerEnergy": 0,
+    "coachEnergy": 1.669810892606861,
+    "segmentErrorDeg": {
+     "leftUpperArm": null,
+     "leftForearm": null,
+     "rightUpperArm": null,
+     "rightForearm": null,
+     "leftThigh": null,
+     "leftShin": null,
+     "rightThigh": null,
+     "rightShin": null,
+     "torso": null
+    }
+   },
+   {
+    "id": 3,
+    "start": 4,
+    "end": 5,
+    "status": "scored",
+    "score": 9.255155514250491,
+    "rating": "X",
+    "bestLagMs": -300,
+    "unscorable": false,
+    "cutoffT": 5.367,
+    "settledAtT": 5.367,
+    "poseScore": 36.11349352408845,
+    "timingFactor": 0.30000000000000004,
+    "motionFactor": 0.8542656877063703,
+    "playerEnergy": 1.342101976484458,
+    "coachEnergy": 1.6432726065417371,
+    "segmentErrorDeg": {
+     "leftUpperArm": 62.51796663609033,
+     "leftForearm": 60.4209227110722,
+     "rightUpperArm": 103.3564888959464,
+     "rightForearm": 54.978109573750466,
+     "leftThigh": 10.994463755813474,
+     "leftShin": 7.781594966022145,
+     "rightThigh": 20.49018130615126,
+     "rightShin": 19.85123201622259,
+     "torso": 0.21050328626356496
+    }
+   },
+   {
+    "id": 4,
+    "start": 5,
+    "end": 6,
+    "status": "scored",
+    "score": 28.368560024028216,
+    "rating": "X",
+    "bestLagMs": 0,
+    "unscorable": false,
+    "cutoffT": 6.367,
+    "settledAtT": 6.367,
+    "poseScore": 45.24523559314775,
+    "timingFactor": 1,
+    "motionFactor": 0.6269955201277491,
+    "playerEnergy": 0.9802677914293983,
+    "coachEnergy": 1.8963220785129682,
+    "segmentErrorDeg": {
+     "leftUpperArm": 91.24416498756554,
+     "leftForearm": 70.30795611081757,
+     "rightUpperArm": 72.19972761265593,
+     "rightForearm": 13.787682550088002,
+     "leftThigh": 11.06516643507415,
+     "leftShin": 6.743793495571115,
+     "rightThigh": 24.12121074996261,
+     "rightShin": 22.578934216659658,
+     "torso": 0.21768202496050795
+    }
+   },
+   {
+    "id": 0,
+    "start": 1,
+    "end": 2,
+    "status": "scored",
+    "score": 99.52313899178209,
+    "rating": "PERFECT",
+    "bestLagMs": 0,
+    "unscorable": false,
+    "cutoffT": 2.367,
+    "settledAtT": 2.367,
+    "poseScore": 100,
+    "timingFactor": 1,
+    "motionFactor": 0.9952313899178209,
+    "playerEnergy": 1.7977362862673116,
+    "coachEnergy": 1.8088053701134177,
+    "segmentErrorDeg": {
+     "leftUpperArm": 0.6147251945164328,
+     "leftForearm": 1.038313705560471,
+     "rightUpperArm": 0.7902529016901628,
+     "rightForearm": 0.6888032705656343,
+     "leftThigh": 0.3914347572915145,
+     "leftShin": 0.3536897403188456,
+     "rightThigh": 0.5019711474507395,
+     "rightShin": 0.5839894781548236,
+     "torso": 0.20561261161764274
+    }
+   }
+  ],
+  "moves": [
+   {
+    "id": 0,
+    "start": 1,
+    "end": 2,
+    "status": "scored",
+    "score": 99.52313899178209,
+    "rating": "PERFECT",
+    "bestLagMs": 0,
+    "unscorable": false,
+    "cutoffT": 2.367,
+    "settledAtT": 2.367,
+    "poseScore": 100,
+    "timingFactor": 1,
+    "motionFactor": 0.9952313899178209,
+    "playerEnergy": 1.7977362862673116,
+    "coachEnergy": 1.8088053701134177,
+    "segmentErrorDeg": {
+     "leftUpperArm": 0.6147251945164328,
+     "leftForearm": 1.038313705560471,
+     "rightUpperArm": 0.7902529016901628,
+     "rightForearm": 0.6888032705656343,
+     "leftThigh": 0.3914347572915145,
+     "leftShin": 0.3536897403188456,
+     "rightThigh": 0.5019711474507395,
+     "rightShin": 0.5839894781548236,
+     "torso": 0.20561261161764274
+    }
+   },
+   {
+    "id": 1,
+    "start": 2,
+    "end": 3,
+    "status": "paused",
+    "score": null,
+    "rating": null,
+    "bestLagMs": null,
+    "unscorable": false,
+    "cutoffT": null,
+    "settledAtT": 3.367,
+    "poseScore": null,
+    "timingFactor": null,
+    "motionFactor": null,
+    "playerEnergy": null,
+    "coachEnergy": null,
+    "segmentErrorDeg": null
+   },
+   {
+    "id": 2,
+    "start": 3,
+    "end": 4,
+    "status": "paused",
+    "score": null,
+    "rating": null,
+    "bestLagMs": null,
+    "unscorable": false,
+    "cutoffT": null,
+    "settledAtT": 4.367,
+    "poseScore": null,
+    "timingFactor": null,
+    "motionFactor": null,
+    "playerEnergy": null,
+    "coachEnergy": null,
+    "segmentErrorDeg": null
+   },
+   {
+    "id": 3,
+    "start": 4,
+    "end": 5,
+    "status": "scored",
+    "score": 9.255155514250491,
+    "rating": "X",
+    "bestLagMs": -300,
+    "unscorable": false,
+    "cutoffT": 5.367,
+    "settledAtT": 5.367,
+    "poseScore": 36.11349352408845,
+    "timingFactor": 0.30000000000000004,
+    "motionFactor": 0.8542656877063703,
+    "playerEnergy": 1.342101976484458,
+    "coachEnergy": 1.6432726065417371,
+    "segmentErrorDeg": {
+     "leftUpperArm": 62.51796663609033,
+     "leftForearm": 60.4209227110722,
+     "rightUpperArm": 103.3564888959464,
+     "rightForearm": 54.978109573750466,
+     "leftThigh": 10.994463755813474,
+     "leftShin": 7.781594966022145,
+     "rightThigh": 20.49018130615126,
+     "rightShin": 19.85123201622259,
+     "torso": 0.21050328626356496
+    }
+   },
+   {
+    "id": 4,
+    "start": 5,
+    "end": 6,
+    "status": "scored",
+    "score": 28.368560024028216,
+    "rating": "X",
+    "bestLagMs": 0,
+    "unscorable": false,
+    "cutoffT": 6.367,
+    "settledAtT": 6.367,
+    "poseScore": 45.24523559314775,
+    "timingFactor": 1,
+    "motionFactor": 0.6269955201277491,
+    "playerEnergy": 0.9802677914293983,
+    "coachEnergy": 1.8963220785129682,
+    "segmentErrorDeg": {
+     "leftUpperArm": 91.24416498756554,
+     "leftForearm": 70.30795611081757,
+     "rightUpperArm": 72.19972761265593,
+     "rightForearm": 13.787682550088002,
+     "leftThigh": 11.06516643507415,
+     "leftShin": 6.743793495571115,
+     "rightThigh": 24.12121074996261,
+     "rightShin": 22.578934216659658,
+     "torso": 0.21768202496050795
+    }
+   },
+   {
+    "id": 5,
+    "start": 6,
+    "end": 7,
+    "status": "excluded",
+    "score": null,
+    "rating": null,
+    "bestLagMs": null,
+    "unscorable": false,
+    "cutoffT": null,
+    "settledAtT": null,
+    "poseScore": null,
+    "timingFactor": null,
+    "motionFactor": null,
+    "playerEnergy": null,
+    "coachEnergy": null,
+    "segmentErrorDeg": null
+   },
+   {
+    "id": 6,
+    "start": 7,
+    "end": 8,
+    "status": "scored",
+    "score": 0,
+    "rating": "X",
+    "bestLagMs": null,
+    "unscorable": true,
+    "cutoffT": 7.167,
+    "settledAtT": 9,
+    "poseScore": 0,
+    "timingFactor": 0,
+    "motionFactor": 0,
+    "playerEnergy": 0,
+    "coachEnergy": 1.669810892606861,
+    "segmentErrorDeg": {
+     "leftUpperArm": null,
+     "leftForearm": null,
+     "rightUpperArm": null,
+     "rightForearm": null,
+     "leftThigh": null,
+     "leftShin": null,
+     "rightThigh": null,
+     "rightShin": null,
+     "torso": null
+    }
+   }
+  ],
+  "scoredMoves": 4,
+  "pausedMoves": 2,
+  "excludedMoves": 1,
+  "latencySuggestion": null,
+  "breakdown": {
+   "moves": 3,
+   "unscorableMoves": 1,
+   "segmentErrorDeg": {
+    "leftUpperArm": 51.458952272724105,
+    "leftForearm": 43.92239750915008,
+    "rightUpperArm": 58.782156470097505,
+    "rightForearm": 23.1515317981347,
+    "leftThigh": 7.4836883160597125,
+    "leftShin": 4.959692733970702,
+    "rightThigh": 15.037787734521537,
+    "rightShin": 14.338051903679023,
+    "torso": 0.2112659742805719
+   },
+   "groupErrorDeg": {
+    "arms": 44.328759512526595,
+    "legs": 10.454805172057744,
+    "torso": 0.2112659742805719
+   },
+   "meanPoseScore": 60.452909705745405,
+   "meanTimingFactor": 0.7666666666666666,
+   "meanLagMs": -100,
+   "meanAbsLagMs": 100,
+   "meanMotionFactor": 0.8254975325839801,
+   "biggestLoss": {
+    "pose": 1,
+    "timing": 1,
+    "motion": 1,
+    "none": 0
+   },
+   "meanPointsLost": {
+    "pose": 27.974738303001235,
+    "timing": 15.3017940896001,
+    "motion": 11.007849430711731
+   }
+  }
+ },
+ "tilt": {
+  "countdown": {
+   "torso": {
+    "pitchDeg": -0.008119798318026051,
+    "rollDeg": -0.08688742119452537,
+    "frames": 20,
+    "pitchIqrDeg": 0.24064946153874628,
+    "rollIqrDeg": 0.3010730560166243
+   },
+   "leftThigh": {
+    "pitchDeg": -12.347794181951311,
+    "rollDeg": -16.35145639257654,
+    "frames": 20,
+    "pitchIqrDeg": 5.748897074782439,
+    "rollIqrDeg": 9.671010807693351
+   },
+   "rightThigh": {
+    "pitchDeg": -11.240016405760723,
+    "rollDeg": 7.177653640822088,
+    "frames": 20,
+    "pitchIqrDeg": 19.147132716814088,
+    "rollIqrDeg": 9.37503093369818
+   },
+   "leftShin": {
+    "pitchDeg": 8.121621084324968,
+    "rollDeg": -8.161409326353125,
+    "frames": 20,
+    "pitchIqrDeg": 3.6060806386643005,
+    "rollIqrDeg": 7.744433286893729
+   },
+   "rightShin": {
+    "pitchDeg": 15.469130948787,
+    "rollDeg": 3.0066473601671637,
+    "frames": 20,
+    "pitchIqrDeg": 11.537971172879754,
+    "rollIqrDeg": 0.6879106940269417
+   }
+  },
+  "coachStanding": {
+   "torso": {
+    "pitchDeg": -0.017711985063001465,
+    "rollDeg": -0.025214886420419996,
+    "frames": 36,
+    "pitchIqrDeg": 0.29266631916114955,
+    "rollIqrDeg": 0.22557398279656982
+   },
+   "leftThigh": {
+    "pitchDeg": -3.80076705961015,
+    "rollDeg": -12.662643847717048,
+    "frames": 36,
+    "pitchIqrDeg": 7.526697790599084,
+    "rollIqrDeg": 11.594610301491809
+   },
+   "rightThigh": {
+    "pitchDeg": 0.09807497221634254,
+    "rollDeg": 11.327089108537251,
+    "frames": 36,
+    "pitchIqrDeg": 12.810626347264396,
+    "rollIqrDeg": 1.064352946978044
+   },
+   "leftShin": {
+    "pitchDeg": 2.4238921100996382,
+    "rollDeg": -5.413248386697647,
+    "frames": 36,
+    "pitchIqrDeg": 4.642131424710223,
+    "rollIqrDeg": 11.44689403572701
+   },
+   "rightShin": {
+    "pitchDeg": 1.3094243762873823,
+    "rollDeg": 2.963167858578071,
+    "frames": 36,
+    "pitchIqrDeg": 8.854297704168294,
+    "rollIqrDeg": 0.5244545632822422
+   }
+  },
+  "song": {
+   "torso": {
+    "pitchDeg": 0.004243599871392329,
+    "rollDeg": 0.0022006962595838495,
+    "frames": 216,
+    "pitchIqrDeg": 0.25245995134837723,
+    "rollIqrDeg": 0.2488844060530877
+   },
+   "leftThigh": {
+    "pitchDeg": -0.1368314179577613,
+    "rollDeg": -4.441221852165642,
+    "frames": 216,
+    "pitchIqrDeg": 7.1365523181067125,
+    "rollIqrDeg": 9.932748504193578
+   },
+   "rightThigh": {
+    "pitchDeg": -0.08040255988524561,
+    "rollDeg": 11.747734776167258,
+    "frames": 216,
+    "pitchIqrDeg": 8.221995095462148,
+    "rollIqrDeg": 20.928462372865194
+   },
+   "leftShin": {
+    "pitchDeg": 0.12138503092850349,
+    "rollDeg": -3.1912397558438443,
+    "frames": 216,
+    "pitchIqrDeg": 4.827371786974393,
+    "rollIqrDeg": 4.329415951556451
+   },
+   "rightShin": {
+    "pitchDeg": 0.036020980465689086,
+    "rollDeg": 3.4553964402409196,
+    "frames": 216,
+    "pitchIqrDeg": 6.736614834771875,
+    "rollIqrDeg": 18.41307327697664
+   }
+  },
+  "coachSong": {
+   "torso": {
+    "pitchDeg": 0.015283480342216143,
+    "rollDeg": -0.014644382143971353,
+    "frames": 270,
+    "pitchIqrDeg": 0.2997811461818874,
+    "rollIqrDeg": 0.25551765019648554
+   },
+   "leftThigh": {
+    "pitchDeg": -1.726570377782096,
+    "rollDeg": -12.14400420217557,
+    "frames": 270,
+    "pitchIqrDeg": 22.034883068357573,
+    "rollIqrDeg": 14.116243552637943
+   },
+   "rightThigh": {
+    "pitchDeg": -0.47051332030122256,
+    "rollDeg": 6.211437727856405,
+    "frames": 270,
+    "pitchIqrDeg": 35.5037369742499,
+    "rollIqrDeg": 8.574261356715963
+   },
+   "leftShin": {
+    "pitchDeg": 0.9308664762954284,
+    "rollDeg": -4.8009914313484,
+    "frames": 270,
+    "pitchIqrDeg": 14.463170687379474,
+    "rollIqrDeg": 11.420265797475466
+   },
+   "rightShin": {
+    "pitchDeg": 0.3214636062438052,
+    "rollDeg": 3.0006878293349306,
+    "frames": 270,
+    "pitchIqrDeg": 28.018266321913607,
+    "rollIqrDeg": 0.533378546839173
+   }
+  },
+  "countdownOffset": {
+   "torso": {
+    "pitchDeg": 0.009592186744975414,
+    "rollDeg": -0.06167253477410538
+   },
+   "leftThigh": {
+    "pitchDeg": -8.547027122341161,
+    "rollDeg": -3.688812544859493
+   },
+   "rightThigh": {
+    "pitchDeg": -11.338091377977065,
+    "rollDeg": -4.149435467715163
+   },
+   "leftShin": {
+    "pitchDeg": 5.697728974225329,
+    "rollDeg": -2.7481609396554783
+   },
+   "rightShin": {
+    "pitchDeg": 14.15970657249962,
+    "rollDeg": 0.04347950158909253
+   }
+  },
+  "songOffset": {
+   "torso": {
+    "pitchDeg": -0.011039880470823814,
+    "rollDeg": 0.016845078403555203
+   },
+   "leftThigh": {
+    "pitchDeg": 1.5897389598243348,
+    "rollDeg": 7.702782350009928
+   },
+   "rightThigh": {
+    "pitchDeg": 0.3901107604159769,
+    "rollDeg": 5.536297048310853
+   },
+   "leftShin": {
+    "pitchDeg": -0.8094814453669249,
+    "rollDeg": 1.609751675504556
+   },
+   "rightShin": {
+    "pitchDeg": -0.28544262577811613,
+    "rollDeg": 0.454708610905989
+   }
+  },
+  "verdictFrom": "countdown",
+  "systematic": false,
+  "looksLikeCameraTilt": false
+ },
+ "countdownFrames": 20,
+ "config": {
+  "zScale": 0.5,
+  "segmentWeights": {
+   "leftUpperArm": 1.5,
+   "leftForearm": 1.5,
+   "rightUpperArm": 1.5,
+   "rightForearm": 1.5,
+   "leftThigh": 1,
+   "leftShin": 1,
+   "rightThigh": 1,
+   "rightShin": 1,
+   "torso": 1
+  },
+  "minSegmentVisibility": 0.3,
+  "minFrameWeight": 4,
+  "angleScoreCurve": [
+   [
+    15,
+    100
+   ],
+   [
+    60,
+    0
+   ]
+  ],
+  "minShoulderWidthRatio": 0.35,
+  "minNoseForwardRatio": 0.1,
+  "minNoseVisibility": 0.5,
+  "lagSearchMs": 300,
+  "lagStepMs": 33.333333333333336,
+  "lagPriorDegPer100Ms": 0.5,
+  "maxPlayerGapS": 0.25,
+  "timingToleranceMs": 100,
+  "timingFloor": 0.3,
+  "motionWindowS": 0.2,
+  "minCoachEnergy": 0.5,
+  "motionNoiseFloor": 0.3,
+  "motionA": 0.35,
+  "motionB": 0.65,
+  "minScorableFraction": 0.5,
+  "ratingCutoffs": {
+   "OK": 40,
+   "GOOD": 55,
+   "SUPER": 70,
+   "PERFECT": 85
+  },
+  "ratingValues": {
+   "X": 0,
+   "OK": 0.3,
+   "GOOD": 0.6,
+   "SUPER": 0.8,
+   "PERFECT": 1
+  },
+  "maxTotalScore": 13333,
+  "liveScoreExtraDelayMs": 150,
+  "defaultPlayerFrameS": 0.03333333333333333,
+  "latencySuggestionMinMoves": 20,
+  "latencySuggestionMinRating": "GOOD"
+ }
+}

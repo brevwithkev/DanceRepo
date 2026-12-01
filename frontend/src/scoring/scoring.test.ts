@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { validateRecording, type PoseRecording } from '../pose/recording'
-import { armsUp, asymmetric, dance, otherSide, raiseArm, record, squat, swapLabels, type PoseSpec } from './__fixtures__/synthetic'
+import { armsUp, asymmetric, dance, otherSide, raiseArm, record, squat, swapLabels, type Limb, type PoseSpec } from './__fixtures__/synthetic'
 import { compareFrame, piecewiseLinear } from './compare'
 import { SCORING_CONFIG, SEGMENTS } from './config'
 import { coachFeatureFrames, facesCamera, playerFeatureFrames, poseFeatures, swapLeftRight, type FeatureFrame } from './features'
@@ -231,5 +231,75 @@ describe('contract with the mapper (backend/tests/fixtures/contract_map.json)', 
     const s = play('left')
     expect(s[1].score).toBeLessThan(40)
     expect(s[2].score).toBeLessThan(40)
+  })
+})
+
+describe('lag evidence: timing is judged at a non-zero lag only if it beats lag 0 by lagEvidenceDeg', () => {
+  // A slow move (the left arm rising 6°/s): shifting it 300 ms changes the pose by under 2°, so the
+  // error curve is nearly flat and the lag it finds says little about the player's timing.
+  const slow = (t: number): PoseSpec => {
+    const s = armsUp()
+    const a = 60 + 6 * t
+    return { ...s, lArm: { upper: [a, 0], lower: [a + 5, 0] } }
+  }
+  const noPrior = { ...SCORING_CONFIG, lagPriorDegPer100Ms: 0 }
+
+  it('a flat-cost move gets timing 1 (judged at lag 0), the pose score still uses the found lag', () => {
+    const coach = record(slow, { durationS: 6, seed: 21 })
+    const player = record(slow, { durationS: 6, startT: 0.3, seed: 22 })
+    for (const m of MOVES) {
+      const s = scoreMove(feats(player), feats(coach), m, 0, noPrior)
+      expect(Math.abs(s.bestLagMs!)).toBeGreaterThan(SCORING_CONFIG.timingToleranceMs)
+      expect(s.judgedLagMs).toBe(0)
+      expect(s.timingFactor).toBe(1)
+      // Without the evidence rule the same move would lose points to timing.
+      const strict = scoreMove(feats(player), feats(coach), m, 0, { ...noPrior, lagEvidenceDeg: 0 })
+      expect(strict.timingFactor).toBeLessThan(1)
+      expect(s.poseScore).toBe(strict.poseScore)
+    }
+  })
+
+  it('a real 250 ms late copy still loses most of its score (the found lag is judged)', () => {
+    const late = scores(record(dance, { durationS: 6, startT: 0.25, seed: 3 }), DANCE)
+    const onTime = scores(record(dance, { durationS: 6, seed: 3 }), DANCE)
+    late.forEach((s, i) => {
+      expect(s.bestLagMs).toBeGreaterThanOrEqual(240)
+      expect(s.judgedLagMs).toBe(s.bestLagMs)
+      expect(s.score).toBeLessThan(0.55 * onTime[i].score)
+    })
+  })
+
+  it('on time: found and judged lag are both ~0', () => {
+    for (const s of scores(DANCE, DANCE)) expect(Math.abs(s.judgedLagMs!)).toBeLessThan(10)
+  })
+})
+
+describe('motion: only moving less than the coach is penalized', () => {
+  // The coach dances at half speed; the player does the same with both arms swinging 30° at 2 Hz on top.
+  const coachPose = (t: number) => dance(t / 2)
+  const wiggle = (t: number): PoseSpec => {
+    const s = coachPose(t)
+    const w = 30 * Math.sin(2 * Math.PI * 2 * t)
+    const swing = (l: Limb, d: number): Limb => ({ upper: [l.upper[0] + d, l.upper[1]], lower: [l.lower[0] + d, l.lower[1]] })
+    return { ...s, lArm: swing(s.lArm, w), rArm: swing(s.rArm, -w) }
+  }
+
+  it('moving more than the coach keeps motion factor 1', () => {
+    const coach = record(coachPose, { durationS: 6, seed: 31 })
+    for (const s of scores(record(wiggle, { durationS: 6, seed: 32 }), coach)) {
+      expect(s.coachEnergy).toBeGreaterThan(SCORING_CONFIG.minCoachEnergy)
+      expect(s.playerEnergy).toBeGreaterThan(1.3 * s.coachEnergy)
+      expect(s.motionFactor).toBe(1)
+    }
+  })
+
+  it('moving less is penalized in proportion: motionA + motionB x p / c (noise floor subtracted)', () => {
+    const coach = record(wiggle, { durationS: 6, seed: 33 })
+    for (const s of scores(record(coachPose, { durationS: 6, seed: 34 }), coach)) {
+      const floor = SCORING_CONFIG.motionNoiseFloor
+      const ratio = Math.max(0, s.playerEnergy - floor) / Math.max(0, s.coachEnergy - floor)
+      expect(ratio).toBeLessThan(0.8)
+      expect(s.motionFactor).toBeCloseTo(SCORING_CONFIG.motionA + SCORING_CONFIG.motionB * ratio, 9)
+    }
   })
 })

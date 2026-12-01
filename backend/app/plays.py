@@ -3,7 +3,9 @@
 POST /api/plays   body: a JSON object with "song_id"  ->  {"file": "<song>-<timestamp>.json"}
 
 Stored as data/plays/<song_id>-<YYYYMMDD-HHMMSS>.json (data/ is gitignored); JD_PLAYS_DIR
-overrides the folder (tests). The body is stored as sent; scripts/play_table.py prints it.
+overrides the folder (tests). The body is stored as sent, indented, except "playerFrames" (the
+player's landmarks, thousands of frames) which is written last with one frame per line.
+scripts/play_table.py prints a save; frontend/scripts/rescore-play.mjs re-scores it.
 """
 
 import json
@@ -19,7 +21,8 @@ from .songs import SONG_ID_PATTERN
 
 router = APIRouter(prefix="/plays", tags=["plays"])
 
-MAX_BYTES = 20 * 1024 * 1024
+# A 4-minute song at 30 fps with player frames is about 8 MB.
+MAX_BYTES = 40 * 1024 * 1024
 
 
 def plays_dir() -> Path:
@@ -49,5 +52,18 @@ async def save_play(request: Request) -> dict:
     while path.exists():
         path = folder / f"{song_id}-{stamp}-{n}.json"
         n += 1
-    path.write_text(json.dumps(body, indent=1), encoding="utf-8")
+    path.write_text(dump_play(body), encoding="utf-8")
     return {"file": path.name}
+
+
+def dump_play(body: dict) -> str:
+    """JSON text of a play save: indented, except one line per player frame (json.loads gives body back)."""
+    frames = body.get("playerFrames")
+    rest = {k: v for k, v in body.items() if k != "playerFrames"}
+    if not isinstance(frames, list) or not rest:
+        return json.dumps(body, indent=1)
+    nl = "\n"
+    head = json.dumps(rest, indent=1)  # ends with newline + "}"
+    lines = ("," + nl).join("  " + json.dumps(f, separators=(",", ":")) for f in frames)
+    body_text = f"{nl}{lines}{nl} ]" if frames else "]"
+    return f'{head[:-2]},{nl} "playerFrames": [{body_text}{nl}}}'

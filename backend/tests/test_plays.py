@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -48,3 +49,23 @@ def test_rejects_bad_bodies(body, plays_dir):
 def test_rejects_non_json():
     res = client.post("/api/plays", content=b"not json", headers={"Content-Type": "application/json"})
     assert res.status_code == 422
+
+
+def test_player_frames_are_stored_one_per_line_and_read_back_unchanged(plays_dir):
+    with open(Path(__file__).parent / "fixtures" / "play_save_sample.json", encoding="utf-8") as f:
+        body = json.load(f)
+    assert len(body["playerFrames"]) == 72
+    name = client.post("/api/plays", json=body).json()["file"]
+    text = (plays_dir / name).read_text(encoding="utf-8")
+    assert json.loads(text) == body
+    lines = text.splitlines()
+    start = lines.index(' "playerFrames": [')
+    assert lines[start + 1].startswith('  {"t":') and lines[start + 73] == " ]" and lines[-1] == "}"
+    # The rest stays indented (readable).
+    assert ' "song_id": "sample-song",' in lines
+
+
+def test_a_save_without_frames_is_stored_as_before(plays_dir):
+    body = {"song_id": "s", "playerFrames": [], "a": {"b": 1}}
+    name = client.post("/api/plays", json=body).json()["file"]
+    assert json.loads((plays_dir / name).read_text(encoding="utf-8")) == body

@@ -2,10 +2,13 @@
 // why moves scored what they did, including the scoring config the play ran with.
 import { SCORING_CONFIG } from '../scoring/config'
 import type { TiltReport } from '../scoring/diagnostics'
+import type { Landmark } from '../scoring/features'
 import type { PlayResults } from '../scoring/liveScorer'
+import type { SavedPlayerFrame } from '../scoring/rescore'
 
 export const PLAY_SAVE_FORMAT = 'jd-play-results'
-export const PLAY_SAVE_VERSION = 1
+/** 2: playerFrames added, moves have judgedLagMs. */
+export const PLAY_SAVE_VERSION = 2
 
 export interface PlaySave {
   format: typeof PLAY_SAVE_FORMAT
@@ -23,6 +26,16 @@ export interface PlaySave {
   /** Pose frames seen in the countdown's measuring window (any visibility). 0: nobody detected. */
   countdownFrames: number
   config: typeof SCORING_CONFIG
+  /** Every player frame the scorer took (song time, world landmarks, visibility; 4 decimals), so
+   * the play can be re-scored offline (frontend/scripts/rescore-play.mjs). Kept last. */
+  playerFrames: SavedPlayerFrame[]
+}
+
+const r4 = (x: number) => Math.round(x * 1e4) / 1e4
+
+/** A player frame as saved: the map's frame format ({t, world, vis}), rounded to 4 decimals. */
+export function savedPlayerFrame(t: number, worldLandmarks: readonly Landmark[]): SavedPlayerFrame {
+  return { t: r4(t), world: worldLandmarks.map((q) => [r4(q.x), r4(q.y), r4(q.z)]), vis: worldLandmarks.map((q) => r4(q.visibility ?? 1)) }
 }
 
 export function buildPlaySave(p: {
@@ -33,6 +46,7 @@ export function buildPlaySave(p: {
   results: PlayResults
   tilt: TiltReport
   countdownFrames?: number
+  playerFrames?: SavedPlayerFrame[]
   now?: Date
 }): PlaySave {
   return {
@@ -48,6 +62,7 @@ export function buildPlaySave(p: {
     tilt: p.tilt,
     countdownFrames: p.countdownFrames ?? 0,
     config: SCORING_CONFIG,
+    playerFrames: p.playerFrames ?? [],
   }
 }
 

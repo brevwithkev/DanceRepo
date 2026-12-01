@@ -7,7 +7,7 @@ import { breakdown, type Breakdown } from './diagnostics'
 import type { FeatureFrame, PoseFeatures } from './features'
 import { latencySuggestion, type LatencySuggestion } from './latencySuggestion'
 import { rate, totalScore } from './rating'
-import { scoreMove, type SegmentErrors } from './scoreMove'
+import { scoreMove, type MoveScore, type SegmentErrors } from './scoreMove'
 
 export interface MapMove {
   id: number
@@ -27,7 +27,10 @@ export interface MoveResult {
   /** Raw move score 0-100 (null unless scored). */
   score: number | null
   rating: Rating | null
+  /** Lag with the lowest error (the pose score's lag). */
   bestLagMs: number | null
+  /** Lag the timing penalty used: bestLagMs, or 0 when it didn't beat lag 0 by lagEvidenceDeg. */
+  judgedLagMs: number | null
   unscorable: boolean
   /** Latest player-frame song time the scorer included (null: no player frames yet). */
   cutoffT: number | null
@@ -85,6 +88,7 @@ export class LiveScorer {
         score: null,
         rating: null,
         bestLagMs: null,
+        judgedLagMs: null,
         unscorable: false,
         cutoffT: null,
         settledAtT: null,
@@ -165,22 +169,7 @@ export class LiveScorer {
       return
     }
     const s = scoreMove(this.playerFrames, this.coach, m, this.latencyMs, this.cfg)
-    m.status = 'scored'
-    m.score = s.score
-    m.rating = rate(s.score, this.cfg)
-    m.bestLagMs = s.bestLagMs
-    m.unscorable = s.unscorable
-    m.cutoffT = this.playerFrames.at(-1)?.t ?? null
-    m.poseScore = s.poseScore
-    m.timingFactor = s.timingFactor
-    m.motionFactor = s.motionFactor
-    m.playerEnergy = s.playerEnergy
-    m.coachEnergy = s.coachEnergy
-    m.segmentErrorDeg = s.segmentErrorDeg
-  }
-
-  private asRatings() {
-    return this.moves.map((m) => ({ rating: m.rating ?? 'X', excluded: m.status === 'excluded' || m.status === 'paused' }))
+    applyMoveScore(m, s, this.playerFrames.at(-1)?.t ?? null, this.cfg)
   }
 
   /** Score so far: every move that can still count is worth the same share of 13,333. */
@@ -193,24 +182,49 @@ export class LiveScorer {
   }
 
   results(): PlayResults {
-    const scored = this.moves.filter((m) => m.status === 'scored')
-    const counts = Object.fromEntries(RATINGS.map((r) => [r, scored.filter((m) => m.rating === r).length])) as Record<Rating, number>
-    const worst = [...scored].sort((a, b) => a.score! - b.score! || a.start - b.start).slice(0, 5)
-    return {
-      latencyMs: this.latencyMs,
-      total: totalScore(this.asRatings(), this.cfg),
-      counts,
-      worst,
-      moves: this.moves,
-      scoredMoves: scored.length,
-      pausedMoves: this.moves.filter((m) => m.status === 'paused').length,
-      excludedMoves: this.moves.filter((m) => m.status === 'excluded').length,
-      latencySuggestion: latencySuggestion(
-        this.moves.map((m) => ({ rating: m.rating, bestLagMs: m.bestLagMs, unscorable: m.unscorable, skipped: m.status !== 'scored' })),
-        this.latencyMs,
-        this.cfg,
-      ),
-      breakdown: breakdown(this.moves),
-    }
+    return summarizePlay(this.moves, this.latencyMs, this.cfg)
+  }
+}
+
+/** Writes a move's score into its result (status scored). cutoffT: the latest player frame it saw. */
+export function applyMoveScore(m: MoveResult, s: MoveScore, cutoffT: number | null, cfg = SCORING_CONFIG): void {
+  m.status = 'scored'
+  m.score = s.score
+  m.rating = rate(s.score, cfg)
+  m.bestLagMs = s.bestLagMs
+  m.judgedLagMs = s.judgedLagMs
+  m.unscorable = s.unscorable
+  m.cutoffT = cutoffT
+  m.poseScore = s.poseScore
+  m.timingFactor = s.timingFactor
+  m.motionFactor = s.motionFactor
+  m.playerEnergy = s.playerEnergy
+  m.coachEnergy = s.coachEnergy
+  m.segmentErrorDeg = s.segmentErrorDeg
+}
+
+/** Total, counts, worst moves, latency suggestion and breakdown of a play's settled moves. */
+export function summarizePlay(moves: MoveResult[], latencyMs: number, cfg = SCORING_CONFIG): PlayResults {
+  const scored = moves.filter((m) => m.status === 'scored')
+  const counts = Object.fromEntries(RATINGS.map((r) => [r, scored.filter((m) => m.rating === r).length])) as Record<Rating, number>
+  const worst = [...scored].sort((a, b) => a.score! - b.score! || a.start - b.start).slice(0, 5)
+  return {
+    latencyMs,
+    total: totalScore(
+      moves.map((m) => ({ rating: m.rating ?? 'X', excluded: m.status === 'excluded' || m.status === 'paused' })),
+      cfg,
+    ),
+    counts,
+    worst,
+    moves,
+    scoredMoves: scored.length,
+    pausedMoves: moves.filter((m) => m.status === 'paused').length,
+    excludedMoves: moves.filter((m) => m.status === 'excluded').length,
+    latencySuggestion: latencySuggestion(
+      moves.map((m) => ({ rating: m.rating, bestLagMs: m.bestLagMs, unscorable: m.unscorable, skipped: m.status !== 'scored' })),
+      latencyMs,
+      cfg,
+    ),
+    breakdown: breakdown(moves),
   }
 }

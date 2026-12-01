@@ -15,8 +15,12 @@ export interface MoveScore {
   /** 0-100; 0 when unscorable. */
   score: number
   unscorable: boolean
-  /** Lag of the player after latency correction (ms, + = player late). null when unscorable. */
+  /** Lag of the player after latency correction (ms, + = player late) with the lowest error: the
+   * lag the pose score uses. null when unscorable. */
   bestLagMs: number | null
+  /** Lag the timing penalty uses: bestLagMs if it beats lag 0 by lagEvidenceDeg of mean angle
+   * error, else 0. null when unscorable. */
+  judgedLagMs: number | null
   /** Mean frame score at the best lag, before timing and motion. */
   poseScore: number
   timingFactor: number
@@ -122,6 +126,7 @@ const UNSCORABLE = (coachEnergy = 0): MoveScore => ({
   score: 0,
   unscorable: true,
   bestLagMs: null,
+  judgedLagMs: null,
   poseScore: 0,
   timingFactor: 0,
   motionFactor: 0,
@@ -138,7 +143,9 @@ const UNSCORABLE = (coachEnergy = 0): MoveScore => ({
  * latencyMs: the system delay (camera, processing, screen); player times are shifted by it.
  * One lag in -lagSearchMs..+lagSearchMs is searched for the whole move (lowest mean angle error
  * plus a small prior toward 0, refined between grid steps), so loose timing and held poses can't score frame by frame. The
- * lag left over is the player's own timing and is penalized by timingFactor.
+ * lag left over is the player's own timing and is penalized by timingFactor, but only when the
+ * error curve gives evidence for it: the found lag must beat lag 0 by lagEvidenceDeg of mean
+ * angle error, else timing is judged at lag 0.
  */
 export function scoreMove(
   playerFrames: readonly FeatureFrame[],
@@ -186,15 +193,19 @@ export function scoreMove(
   if (coachEnergy > cfg.minCoachEnergy) {
     const p = Math.max(0, playerEnergy - cfg.motionNoiseFloor)
     const c = Math.max(0, coachEnergy - cfg.motionNoiseFloor)
-    const ratio = Math.max(p, c) > 0 ? Math.min(p, c) / Math.max(p, c) : 1
+    const ratio = c > 0 ? Math.min(1, p / c) : 1
     motionFactor = cfg.motionA + cfg.motionB * ratio
   }
-  const timing = timingFactor(best.lagMs, cfg)
+  // Lag 0 is always on the grid (k = 0). If it can't be scored there is nothing to compare with.
+  const zero = grid[steps]
+  const judgedLag = !ok(zero) || zero.meanError - best.meanError >= cfg.lagEvidenceDeg ? best.lagMs : 0
+  const timing = timingFactor(judgedLag, cfg)
   const score = Math.max(0, Math.min(100, best.meanScore * timing * motionFactor))
   return {
     score,
     unscorable: false,
     bestLagMs: Math.round(best.lagMs),
+    judgedLagMs: Math.round(judgedLag),
     poseScore: best.meanScore,
     timingFactor: timing,
     motionFactor,

@@ -6,7 +6,8 @@
 // LiveScorer (src/scoring) once song time passes end + latency + 150 ms + one frame.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchSongMap, savePlay, songVideoUrl, type SongMap } from '../api'
-import { buildPlaySave, playSaveFileName, type PlaySave } from '../play/playSave'
+import { buildPlaySave, playSaveFileName, savedPlayerFrame, type PlaySave } from '../play/playSave'
+import type { SavedPlayerFrame } from '../scoring/rescore'
 import { SongClock, formatSongTime } from '../play/songClock'
 import { drawSkeleton } from '../pose/drawSkeleton'
 import { RateMeter } from '../pose/frameStats'
@@ -53,12 +54,12 @@ function logMove(m: MoveResult): void {
   if (m.status === 'paused') console.log(`[play] move ${m.id} ${range} not scored (overlapped a pause)`)
   else
     console.log(
-      `[play] move ${m.id} ${range} score=${m.score!.toFixed(1)} ${m.rating} bestLagMs=${m.bestLagMs} unscorable=${m.unscorable} cutoffT=${m.cutoffT?.toFixed(3) ?? 'none'}`,
+      `[play] move ${m.id} ${range} score=${m.score!.toFixed(1)} ${m.rating} bestLagMs=${m.bestLagMs} judgedLagMs=${m.judgedLagMs} unscorable=${m.unscorable} cutoffT=${m.cutoffT?.toFixed(3) ?? 'none'}`,
       m,
     )
 }
 
-export default function PlayPage({ songId, model = 'lite' }: { songId: string; model?: PoseModel }) {
+export default function PlayPage({ songId, model = 'full' }: { songId: string; model?: PoseModel }) {
   const coachRef = useRef<HTMLVideoElement>(null)
   const camRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -75,6 +76,8 @@ export default function PlayPage({ songId, model = 'lite' }: { songId: string; m
   const countdownPostureRef = useRef<Posture>(postureStat([]))
   const countdownFramesRef = useRef(0)
   const songTiltsRef = useRef<Partial<Record<string, Tilt>>[]>([])
+  // Every player frame the scorer took, saved with the results for offline re-scoring.
+  const playerFramesRef = useRef<SavedPlayerFrame[]>([])
 
   const [phase, setPhaseState] = useState<Phase>('loading')
   const [map, setMap] = useState<SongMap | null>(null)
@@ -166,7 +169,10 @@ export default function PlayPage({ songId, model = 'lite' }: { songId: string; m
       if (!scorer || (p !== 'playing' && p !== 'finishing')) return
       const t = clock.songTime(r.frameTimeMs)
       if (t === null) return
-      if (scorer.addPlayerFrame(t, poseFeatures(r.worldLandmarks))) songTiltsRef.current.push(segmentTilts(r.worldLandmarks))
+      if (scorer.addPlayerFrame(t, poseFeatures(r.worldLandmarks))) {
+        songTiltsRef.current.push(segmentTilts(r.worldLandmarks))
+        playerFramesRef.current.push(savedPlayerFrame(t, r.worldLandmarks))
+      }
     }
     const tracker = new PoseTracker(video, { model, onResult, onError: (e) => console.error('Pose detection failed', e) })
     let cancelled = false
@@ -225,6 +231,7 @@ export default function PlayPage({ songId, model = 'lite' }: { songId: string; m
       results: r,
       tilt,
       countdownFrames: countdownFramesRef.current,
+      playerFrames: playerFramesRef.current,
     })
     console.log('[play] results', s)
     setRunning(r.total)
@@ -283,6 +290,7 @@ export default function PlayPage({ songId, model = 'lite' }: { songId: string; m
     if (phaseRef.current !== 'ready' || !map) return
     countdownTiltsRef.current = []
     songTiltsRef.current = []
+    playerFramesRef.current = []
     setPhase('countdown')
     let n = 3
     setCountdown(n)
@@ -568,6 +576,13 @@ function BreakdownPanel({ b }: { b: Breakdown }) {
               lag {b.meanLagMs == null ? '–' : `${b.meanLagMs > 0 ? '+' : ''}${Math.round(b.meanLagMs)} ms`}
             </td>
             <td>|lag| {b.meanAbsLagMs == null ? '–' : `${Math.round(b.meanAbsLagMs)} ms`}</td>
+          </tr>
+          <tr>
+            <th />
+            <td colSpan={3} className="muted">
+              timing judged at the found lag on {b.lagJudgedMoves} moves, else at 0 (|judged lag|{' '}
+              {b.meanAbsJudgedLagMs == null ? '–' : `${Math.round(b.meanAbsJudgedLagMs)} ms`})
+            </td>
           </tr>
           <tr>
             <th>Motion</th>

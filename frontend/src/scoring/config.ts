@@ -60,6 +60,11 @@ export const SCORING_CONFIG = {
   /** The lag is chosen by mean angle error + this many degrees per 100 ms of |lag|, so a move
    * with no clear best lag (held poses, slow moves) is judged at ~0 instead of at a random lag. */
   lagPriorDegPer100Ms: 0.5,
+  /** The timing penalty uses the found lag only if its mean angle error beats lag 0 by at least
+   * this many degrees; otherwise timing is judged at lag 0 (a flat error curve is no evidence of
+   * bad timing; good-feeling had 41/283 moves at |lag| >= 270 ms, as many early as late). The pose
+   * score always uses the found lag. */
+  lagEvidenceDeg: 3,
   /** Player samples further than this from both neighbours (a gap in the recording) are missing. */
   maxPlayerGapS: 0.25,
 
@@ -76,9 +81,10 @@ export const SCORING_CONFIG = {
   /** MediaPipe jitter on a still real pose measures 0.07-0.22 rad/s (lite model). This is
    * subtracted from both energies before their ratio, so holding still counts as ~0 motion. */
   motionNoiseFloor: 0.3,
-  /** final = pose x timing x (motionA + motionB x min(p, c) / max(p, c)), with p and c the player
-   * and coach energies minus motionNoiseFloor (at least 0).
-   * motionA < 0.4: standing still through a moving section can't reach OK. */
+  /** final = pose x timing x (motionA + motionB x min(1, p / c)), with p and c the player and
+   * coach energies minus motionNoiseFloor (at least 0). Only moving LESS than the coach costs
+   * points; moving more is not penalized. motionA < 0.4: standing still through a moving section
+   * can't reach OK. */
   motionA: 0.35,
   motionB: 0.65,
 

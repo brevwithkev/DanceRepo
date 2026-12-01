@@ -50,8 +50,8 @@ function App() {
   const path = window.location.pathname.replace(/\/+$/, '')
   const play = /^\/play\/([a-z0-9][a-z0-9-]*)$/.exec(path)
   if (play) {
-    // ?model=full switches the pose model (lite by default).
-    const model = new URLSearchParams(window.location.search).get('model') === 'full' ? 'full' : 'lite'
+    // The full pose model by default; ?model=lite switches to the lite one.
+    const model = new URLSearchParams(window.location.search).get('model') === 'lite' ? 'lite' : 'full'
     return <PlayPage songId={play[1]} model={model} />
   }
   switch (path) {

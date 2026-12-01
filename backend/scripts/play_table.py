@@ -2,7 +2,8 @@
 score, timing and motion factors, best lag and mean angle error per segment, then averages per
 segment and per rating, the loss breakdown and the posture/tilt report.
 
-Only prints numbers the play page saved; it computes no scoring features.
+Only prints numbers the play page saved; it computes no scoring features. To re-score a play
+with the current scoring code, see frontend/scripts/rescore-play.mjs (`npm run rescore`).
 
     cd backend
     .\\.venv\\Scripts\\python -m scripts.play_table ..\\data\\plays\\the-greatest-20261128-203105.json
@@ -81,13 +82,15 @@ def move_rows(moves: list[dict]) -> list[list[str]]:
                 _f(m.get("timingFactor"), "{:.2f}"),
                 _f(m.get("motionFactor"), "{:.2f}"),
                 _f(m.get("bestLagMs"), "{:+.0f}"),
+                _f(m.get("judgedLagMs"), "{:+.0f}"),
                 *[_f(seg.get(s), "{:.0f}") for s, _ in SEGMENTS],
             ]
         )
     return rows
 
 
-MOVE_HEADER = ["id", "time", "rating", "score", "pose", "timing", "motion", "lagMs", *[short for _, short in SEGMENTS]]
+# lagMs: the lag with the lowest error (pose score); judged: the lag the timing penalty used.
+MOVE_HEADER = ["id", "time", "rating", "score", "pose", "timing", "motion", "lagMs", "judged", *[short for _, short in SEGMENTS]]
 
 
 def format_play(save: dict, worst: int | None = None, summary: bool = False) -> str:
@@ -140,6 +143,8 @@ def format_play(save: dict, worst: int | None = None, summary: bool = False) -> 
             f"  mean error   arms {_f(g.get('arms'))}  legs {_f(g.get('legs'))}  torso {_f(g.get('torso'))} deg",
             f"  timing       factor {_f(b.get('meanTimingFactor'), '{:.2f}')}  lag {_f(b.get('meanLagMs'), '{:+.0f}')} ms"
             f"  |lag| {_f(b.get('meanAbsLagMs'), '{:.0f}')} ms",
+            f"  judged lag   on {_f(b.get('lagJudgedMoves'), '{}')} moves, else 0"
+            f"  |judged lag| {_f(b.get('meanAbsJudgedLagMs'), '{:.0f}')} ms",
             f"  motion       factor {_f(b.get('meanMotionFactor'), '{:.2f}')}",
             "  lost most to " + "  ".join(f"{k} {b['biggestLoss'].get(k, 0)}" for k in ["pose", "timing", "motion", "none"]),
             "  points lost  " + "  ".join(f"{k} {_f(b['meanPointsLost'].get(k))}" for k in ["pose", "timing", "motion"]) + " per move",

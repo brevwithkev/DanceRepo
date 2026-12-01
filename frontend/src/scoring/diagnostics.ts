@@ -24,6 +24,8 @@ export interface MoveDiagnostics {
   timingFactor: number | null
   motionFactor: number | null
   bestLagMs: number | null
+  /** Lag the timing penalty used (absent in saves made before it existed). */
+  judgedLagMs?: number | null
   segmentErrorDeg: Record<Segment, number | null> | null
 }
 
@@ -40,6 +42,10 @@ export interface Breakdown {
   meanTimingFactor: number | null
   meanLagMs: number | null
   meanAbsLagMs: number | null
+  /** Mean |lag| the timing penalty used (0 where the found lag had too little evidence). */
+  meanAbsJudgedLagMs: number | null
+  /** Moves whose timing was judged at their found, non-zero lag. */
+  lagJudgedMoves: number
   meanMotionFactor: number | null
   /** How many moves lost the most to each factor ("none": nothing lost). */
   biggestLoss: Record<LossFactor | 'none', number>
@@ -83,6 +89,7 @@ export function breakdown(moves: readonly MoveDiagnostics[]): Breakdown {
     biggestLoss[l[top] > 1e-9 ? top : 'none']++
   }
   const lags = ok.map((m) => m.bestLagMs).filter((x): x is number => x !== null)
+  const judged = ok.map((m) => m.judgedLagMs).filter((x): x is number => x != null)
   return {
     moves: ok.length,
     unscorableMoves: scored.filter((m) => m.unscorable).length,
@@ -92,6 +99,8 @@ export function breakdown(moves: readonly MoveDiagnostics[]): Breakdown {
     meanTimingFactor: mean(ok.map((m) => m.timingFactor!)),
     meanLagMs: mean(lags),
     meanAbsLagMs: mean(lags.map(Math.abs)),
+    meanAbsJudgedLagMs: mean(judged.map(Math.abs)),
+    lagJudgedMoves: judged.filter((x) => x !== 0).length,
     meanMotionFactor: mean(ok.map((m) => m.motionFactor!)),
     biggestLoss,
     meanPointsLost: {

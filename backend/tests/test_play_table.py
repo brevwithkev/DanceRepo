@@ -55,3 +55,19 @@ def test_worst_and_summary_options(save):
 def test_cli(capsys):
     assert main([str(FIXTURE), "--summary"]) == 0
     assert "Breakdown" in capsys.readouterr().out
+
+
+def test_shows_found_and_judged_lag(save):
+    out = format_play(save)
+    header = next(line for line in out.splitlines() if line.lstrip().startswith("id "))
+    assert header.split()[7:9] == ["lagMs", "judged"]
+    assert "judged lag   on 1 moves" in out
+
+
+def test_old_saves_without_judged_lag_still_print(save):
+    for m in save["results"]["moves"]:
+        m.pop("judgedLagMs", None)
+    for k in ["meanAbsJudgedLagMs", "lagJudgedMoves"]:
+        save["results"]["breakdown"].pop(k)
+    save.pop("playerFrames")
+    assert "judged lag   on - moves" in format_play(save)
